@@ -1,0 +1,141 @@
+import { RoomError } from "./rooms.js";
+
+const boardSizes = {
+  4: { minAnswers: 16, maxLines: 10 },
+  5: { minAnswers: 25, maxLines: 12 },
+};
+
+function readSettings(form) {
+  const boardSize = Number(form.elements.boardSize.value);
+  const winningLines = Number(form.elements.winningLines.value);
+  const { minAnswers, maxLines } = boardSizes[boardSize];
+
+  if (!Number.isInteger(winningLines) || winningLines < 1 || winningLines > maxLines) {
+    throw new RoomError(`勝利門檻請填 1 到 ${maxLines} 條的整數。`);
+  }
+
+  const answers = form.elements.answers.value.split(/\r?\n/)
+    .map((value) => value.normalize("NFC").trim())
+    .filter(Boolean);
+  const distinctAnswers = new Set(answers);
+  if (distinctAnswers.size !== answers.length) {
+    throw new RoomError("請移除重複的答案。");
+  }
+  if (answers.length < minAnswers) {
+    throw new RoomError(`至少需要 ${minAnswers} 個不同答案。`);
+  }
+
+  return { boardSize, winningLines, answers };
+}
+
+export function showGameSetup(panel, service, room, messageFor) {
+  panel.innerHTML = `
+    <h2>遊戲設定</h2>
+    <p class="setup-size" hidden></p>
+    <p class="setup-target" hidden></p>
+    <p class="setup-wait" hidden>房主正在準備遊戲。</p>
+    <div class="setup-answers" hidden>
+      <h3 id="setup-answers-heading">已確定的答案清單</h3>
+      <ul aria-labelledby="setup-answers-heading"></ul>
+    </div>
+    <form hidden novalidate>
+      <label for="board-size">棋盤尺寸</label>
+      <select id="board-size" name="boardSize">
+        <option value="4">4×4</option>
+        <option value="5">5×5</option>
+      </select>
+      <label for="winning-lines">勝利門檻</label>
+      <input id="winning-lines" name="winningLines" type="number" min="1" value="1">
+      <label for="game-answers">答案清單</label>
+      <textarea id="game-answers" name="answers" rows="6" placeholder="每行一個答案"></textarea>
+      <div class="setup-actions">
+        <button name="phase" value="draft" type="submit">儲存設定</button>
+        <button name="phase" value="arranging" type="submit">開放填格</button>
+      </div>
+    </form>
+    <p role="status" class="feedback"></p>
+  `;
+
+  const form = panel.querySelector("form");
+  const status = panel.querySelector("[role='status']");
+  const size = panel.querySelector(".setup-size");
+  const target = panel.querySelector(".setup-target");
+  const wait = panel.querySelector(".setup-wait");
+  const answerPanel = panel.querySelector(".setup-answers");
+  const answerList = answerPanel.querySelector("ul");
+
+  let config;
+  let answers;
+  let answersWatched = false;
+  let initialized = false;
+
+  function updateLimits() {
+    const boardSize = Number(form.elements.boardSize.value);
+    form.elements.winningLines.max = boardSizes[boardSize].maxLines;
+  }
+
+  function render() {
+    if (config === undefined) return;
+
+    const open = config?.phase === "arranging";
+    size.hidden = config === null;
+    target.hidden = config === null;
+    if (config) {
+      size.textContent = `${config.boardSize}×${config.boardSize} 棋盤`;
+      target.textContent = `勝利門檻 ${config.winningLines} 條`;
+    }
+    answerPanel.hidden = !open || answers === undefined;
+    wait.hidden = room.isHost || open;
+    form.hidden = !room.isHost || open || answers === undefined;
+
+    if (!initialized && !form.hidden) {
+      form.elements.boardSize.value = config?.boardSize ?? 4;
+      form.elements.winningLines.value = config?.winningLines ?? 1;
+      form.elements.answers.value = answers.join("\n");
+      updateLimits();
+      initialized = true;
+    }
+  }
+
+  function onError(error) {
+    status.textContent = messageFor(error);
+  }
+
+  function watchAnswers() {
+    if (answersWatched) return;
+    answersWatched = true;
+    service.watchAnswers(room.id, (nextAnswers) => {
+      answers = nextAnswers;
+      answerList.replaceChildren(...answers.map((answer) => {
+        const item = document.createElement("li");
+        item.textContent = answer;
+        return item;
+      }));
+      render();
+    }, onError);
+  }
+
+  service.watchSetup(room.id, (value) => {
+    config = value;
+    if (room.isHost || config?.phase === "arranging") {
+      watchAnswers();
+    }
+    render();
+  }, onError);
+
+  form.elements.boardSize.addEventListener("change", updateLimits);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const phase = event.submitter?.value ?? "draft";
+    try {
+      const settings = readSettings(form);
+      for (const button of form.querySelectorAll("button")) button.disabled = true;
+      await service.saveSetup(room.id, settings, phase);
+      status.textContent = phase === "draft" ? "設定已儲存。" : "已開放填格。";
+    } catch (error) {
+      onError(error);
+    } finally {
+      for (const button of form.querySelectorAll("button")) button.disabled = false;
+    }
+  });
+}

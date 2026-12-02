@@ -1,13 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-
-async function openRoom(page) {
-  await page.goto("/");
-  await page.getByRole("button", { name: "建立房間" }).click();
-
-  const roomLink = page.getByRole("link", { name: "房間加入網址" });
-  await expect(roomLink).toHaveAttribute("href", /\?room=[^&]+$/);
-  return roomLink;
-}
+import { openRoom } from "./room-helpers.js";
 
 test("房主開房後，玩家可從房間分享網址加入，雙方看到同一入房名單", async ({ page, browser }) => {
   const roomLink = await openRoom(page);

@@ -13,6 +13,31 @@
         "createdAt": {
           ".validate": "newData.isNumber() && newData.val() <= now"
         },
+        "setup": {
+          ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
+          ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid && newData.exists() && (!data.exists() || data.child('phase').val() === 'draft')",
+          ".validate": "newData.hasChildren(['phase', 'boardSize', 'winningLines']) && (newData.child('phase').val() === 'draft' || (newData.child('boardSize').val() === 4 ? newData.parent().child('answers').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15']) : newData.parent().child('answers').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24'])))",
+          "phase": {
+            ".validate": "newData.val() === 'draft' || newData.val() === 'arranging'"
+          },
+          "boardSize": {
+            ".validate": "newData.val() === 4 || newData.val() === 5"
+          },
+          "winningLines": {
+            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= (newData.parent().child('boardSize').val() === 4 ? 10 : 12)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "answers": {
+          ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || (data.parent().child('setup/phase').val() === 'arranging' && data.parent().child('members').child(auth.uid).exists()))",
+          ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid && newData.exists() && data.parent().child('setup/phase').val() !== 'arranging' && newData.parent().child('setup').exists()",
+          ".validate": "newData.hasChildren()",
+          "$index": {
+            ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.isString() && newData.val().length > 0"
+          }
+        },
         "members": {
           ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.child(auth.uid).exists())",
           "$uid": {

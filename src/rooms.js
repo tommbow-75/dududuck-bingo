@@ -93,5 +93,28 @@ export function createRoomService(database, uid) {
     );
   }
 
-  return { createRoom, findRoom, joinRoom, watchMembers };
+  function saveSetup(roomId, { boardSize, winningLines, answers }, phase) {
+    return update(roomRef(roomId), {
+      setup: { boardSize, winningLines, phase },
+      answers,
+    });
+  }
+
+  function watchSetup(roomId, onSetup, onError) {
+    return onValue(child(roomRef(roomId), "setup"), (snapshot) => {
+      onSetup(snapshot.val());
+    }, onError);
+  }
+
+  function watchAnswers(roomId, onAnswers, onError) {
+    return onValue(child(roomRef(roomId), "answers"), (snapshot) => {
+      const answers = [];
+      snapshot.forEach((answer) => {
+        answers.push(answer.val());
+      });
+      onAnswers(answers);
+    }, onError);
+  }
+
+  return { createRoom, findRoom, joinRoom, watchMembers, saveSetup, watchSetup, watchAnswers };
 }

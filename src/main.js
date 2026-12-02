@@ -1,5 +1,6 @@
 import QRCode from "qrcode";
 import { connectFirebase } from "./firebase.js";
+import { showGameSetup } from "./game-setup.js";
 import {
   createRoomService,
   MAX_NICKNAME_LENGTH,
@@ -85,12 +86,13 @@ function showRoom(service, room) {
       <img width="240" height="240" alt="加入房間的 QR Code" hidden>
       <a>房間加入網址</a>
     </section>
-    <section>
+    <section class="roster">
       <h2 id="roster-heading">入房名單</h2>
       <p class="roster-empty">等候玩家加入。</p>
       <ul aria-labelledby="roster-heading"></ul>
       <p role="status" class="feedback"></p>
     </section>
+    <section class="game-setup" aria-label="遊戲設定"></section>
   `;
 
   app.querySelector(".room-role").textContent = room.isHost
@@ -116,7 +118,7 @@ function showRoom(service, room) {
     });
   }
 
-  const roster = app.querySelector("ul");
+  const roster = app.querySelector(".roster ul");
   const emptyRoster = app.querySelector(".roster-empty");
   service.watchMembers(
     room.id,
@@ -132,6 +134,7 @@ function showRoom(service, room) {
       app.querySelector("[role='status']").textContent = messageFor(error);
     },
   );
+  showGameSetup(app.querySelector(".game-setup"), service, room, messageFor);
 }
 
 async function openApp() {
