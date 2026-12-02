@@ -8,6 +8,7 @@ const boardSizes = {
 function readSettings(form) {
   const boardSize = Number(form.elements.boardSize.value);
   const winningLines = Number(form.elements.winningLines.value);
+  const callMode = form.elements.callMode.value;
   const { minAnswers, maxLines } = boardSizes[boardSize];
 
   if (!Number.isInteger(winningLines) || winningLines < 1 || winningLines > maxLines) {
@@ -25,7 +26,7 @@ function readSettings(form) {
     throw new RoomError(`至少需要 ${minAnswers} 個不同答案。`);
   }
 
-  return { boardSize, winningLines, answers };
+  return { boardSize, winningLines, answers, callMode };
 }
 
 export function showGameSetup(panel, service, room, messageFor, onSettings) {
@@ -33,6 +34,7 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
     <h2>遊戲設定</h2>
     <p class="setup-size" hidden></p>
     <p class="setup-target" hidden></p>
+    <p class="setup-mode" hidden></p>
     <p class="setup-wait" hidden>房主正在準備遊戲。</p>
     <div class="setup-answers" hidden>
       <h3 id="setup-answers-heading">已確定的答案清單</h3>
@@ -46,6 +48,11 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
       </select>
       <label for="winning-lines">勝利門檻</label>
       <input id="winning-lines" name="winningLines" type="number" min="1" value="1">
+      <label for="setup-call-mode">叫號模式</label>
+      <select id="setup-call-mode" name="callMode">
+        <option value="random">隨機</option>
+        <option value="manual">手選</option>
+      </select>
       <label for="game-answers">答案清單</label>
       <textarea id="game-answers" name="answers" rows="6" placeholder="每行一個答案"></textarea>
       <div class="setup-actions">
@@ -69,6 +76,7 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
   const status = panel.querySelector("[role='status']");
   const size = panel.querySelector(".setup-size");
   const target = panel.querySelector(".setup-target");
+  const mode = panel.querySelector(".setup-mode");
   const wait = panel.querySelector(".setup-wait");
   const answerPanel = panel.querySelector(".setup-answers");
   const answerList = answerPanel.querySelector("ul");
@@ -94,9 +102,11 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
     const open = arranging || config?.phase === "playing";
     size.hidden = config === null;
     target.hidden = config === null;
+    mode.hidden = config === null;
     if (config) {
       size.textContent = `${config.boardSize}×${config.boardSize} 棋盤`;
       target.textContent = `勝利門檻 ${config.winningLines} 條`;
+      mode.textContent = config.callMode === "manual" ? "叫號模式：手選" : "叫號模式：隨機";
     }
     answerPanel.hidden = !open || answers === undefined;
     wait.hidden = room.isHost || open;
@@ -107,6 +117,7 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
     if (!initialized && !form.hidden) {
       form.elements.boardSize.value = config?.boardSize ?? 4;
       form.elements.winningLines.value = config?.winningLines ?? 1;
+      form.elements.callMode.value = config?.callMode ?? "random";
       form.elements.answers.value = answers.join("\n");
       updateLimits();
       initialized = true;

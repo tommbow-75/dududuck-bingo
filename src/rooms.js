@@ -105,11 +105,22 @@ export function createRoomService(database, uid) {
     );
   }
 
-  function saveSetup(roomId, { boardSize, winningLines, answers }, phase) {
+  function saveSetup(roomId, { boardSize, winningLines, answers, callMode = "random" }, phase) {
     return update(roomRef(roomId), {
-      setup: { boardSize, winningLines, phase, boardRevision: 0, hostParticipates: false },
+      setup: { boardSize, winningLines, callMode, phase, boardRevision: 0, hostParticipates: false },
       answers,
     });
+  }
+
+  async function setCallMode(roomId, revision, callMode) {
+    const result = await runTransaction(child(roomRef(roomId), "setup"), (config) => {
+      if (config?.phase !== "arranging" || (config.boardRevision ?? 0) !== revision) {
+        return;
+      }
+      const hostParticipates = callMode === "random" && config.hostParticipates === true;
+      return { ...config, callMode, hostParticipates };
+    }, { applyLocally: false });
+    if (!result.committed) throw new RoomError("遊戲設定已變更，請重新確認叫號模式。");
   }
 
   function resizeBoard(roomId, config, boardSize, winningLines) {
@@ -150,7 +161,8 @@ export function createRoomService(database, uid) {
 
   async function setHostParticipation(roomId, revision, hostParticipates) {
     const result = await runTransaction(child(roomRef(roomId), "setup"), (config) => {
-      if (config?.phase !== "arranging" || (config.boardRevision ?? 0) !== revision) {
+      if (config?.phase !== "arranging" || config.callMode === "manual"
+        || (config.boardRevision ?? 0) !== revision) {
         return;
       }
       return { ...config, hostParticipates };
@@ -218,7 +230,7 @@ export function createRoomService(database, uid) {
   }
 
   return {
-    createRoom, findRoom, joinRoom, watchMembers, saveSetup, watchSetup, watchAnswers,
+    createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, watchSetup, watchAnswers,
     resizeBoard, saveBoard, watchOwnBoard, watchBoards,
     startRound, setHostParticipation, publishCall, watchCalls,
   };

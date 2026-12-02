@@ -132,6 +132,10 @@ dialog {
   gap: 0.5rem;
 }
 
+.host-participation[hidden] {
+  display: none;
+}
+
 .host-participation input {
   min-height: auto;
   width: 1.25rem;
