@@ -4,6 +4,7 @@ import {
   onValue,
   push,
   ref,
+  runTransaction,
   serverTimestamp,
   set,
   update,
@@ -136,6 +137,24 @@ export function createRoomService(database, uid) {
     }, onError);
   }
 
+  async function startRound(roomId, revision, startingPlayerUid) {
+    const changed = "棋盤完成狀況或遊戲設定已變更，請重新確認後再開局。";
+    try {
+      const result = await runTransaction(child(roomRef(roomId), "setup"), (config) => {
+        if (config?.phase !== "arranging" || (config.boardRevision ?? 0) !== revision) {
+          return;
+        }
+        return { ...config, phase: "playing", boardRevision: revision, startingPlayerUid };
+      }, { applyLocally: false });
+      if (!result.committed) throw new RoomError(changed);
+    } catch (error) {
+      if (String(error.code).toLowerCase() === "permission_denied") {
+        throw new RoomError(changed);
+      }
+      throw error;
+    }
+  }
+
   function watchSetup(roomId, onSetup, onError) {
     return onValue(child(roomRef(roomId), "setup"), (snapshot) => {
       onSetup(snapshot.val());
@@ -155,5 +174,6 @@ export function createRoomService(database, uid) {
   return {
     createRoom, findRoom, joinRoom, watchMembers, saveSetup, watchSetup, watchAnswers,
     resizeBoard, saveBoard, watchOwnBoard, watchBoards,
+    startRound,
   };
 }

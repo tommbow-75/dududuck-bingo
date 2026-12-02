@@ -90,7 +90,8 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
   function render() {
     if (config === undefined) return;
 
-    const open = config?.phase === "arranging";
+    const arranging = config?.phase === "arranging";
+    const open = arranging || config?.phase === "playing";
     size.hidden = config === null;
     target.hidden = config === null;
     if (config) {
@@ -100,7 +101,8 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
     answerPanel.hidden = !open || answers === undefined;
     wait.hidden = room.isHost || open;
     form.hidden = !room.isHost || open || answers === undefined;
-    resizeButton.hidden = !room.isHost || !open || answers === undefined;
+    resizeButton.hidden = !room.isHost || !arranging || answers === undefined;
+    if (resizeButton.hidden && resizeDialog.open) resizeDialog.close("cancel");
 
     if (!initialized && !form.hidden) {
       form.elements.boardSize.value = config?.boardSize ?? 4;
@@ -132,7 +134,7 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
 
   service.watchSetup(room.id, (value) => {
     config = value;
-    if (room.isHost || config?.phase === "arranging") {
+    if (room.isHost || config?.phase === "arranging" || config?.phase === "playing") {
       watchAnswers();
     }
     render();

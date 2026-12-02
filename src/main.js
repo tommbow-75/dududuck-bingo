@@ -1,7 +1,8 @@
 import QRCode from "qrcode";
 import { connectFirebase } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
-import { filledCells, showPlayerBoard } from "./player-board.js";
+import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
+import { showRoundStart } from "./round-start.js";
 import {
   createRoomService,
   MAX_NICKNAME_LENGTH,
@@ -93,6 +94,11 @@ function showRoom(service, room) {
       <ul aria-labelledby="roster-heading"></ul>
       <p role="status" class="feedback"></p>
     </section>
+    <section class="round-start" aria-label="準備開局" hidden></section>
+    <section class="round-status" aria-label="遊戲進度" hidden>
+      <h2>遊戲進行中</h2>
+      <p class="round-role" aria-live="polite"></p>
+    </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
   `;
@@ -123,8 +129,17 @@ function showRoom(service, room) {
   const roster = app.querySelector(".roster ul");
   const emptyRoster = app.querySelector(".roster-empty");
   const rosterStatus = app.querySelector(".roster [role='status']");
+  const roundStatus = app.querySelector(".round-status");
+  const roundRole = roundStatus.querySelector(".round-role");
+  const roundStart = room.isHost
+    ? showRoundStart(app.querySelector(".round-start"), service, room, messageFor)
+    : null;
   const playerBoard = room.isHost ? null
-    : showPlayerBoard(app.querySelector(".player-board"), service, room, messageFor);
+    : showPlayerBoard(app.querySelector(".player-board"), service, room, messageFor, (participates) => {
+        roundRole.textContent = participates === null
+          ? ""
+          : participates ? "你正在參賽。" : "你正在旁觀本局。";
+      });
   let members = [];
   let boards = {};
   let settings;
@@ -135,11 +150,14 @@ function showRoom(service, room) {
       const item = document.createElement("li");
       item.textContent = nickname;
       if (room.isHost && settings?.phase === "arranging") {
-        const complete = filledCells(settings, boards[uid]) === settings.boardSize ** 2;
-        item.textContent += complete ? " 已填滿" : " 尚未填滿";
+        item.textContent += hasCompleteBoard(settings, boards[uid]) ? " 已填滿" : " 尚未填滿";
+      }
+      if (room.isHost && settings?.phase === "playing") {
+        item.textContent += hasCompleteBoard(settings, boards[uid]) ? " 參賽" : " 旁觀";
       }
       return item;
     }));
+    roundStart?.(settings, members, boards);
   }
 
   function showRosterError(error) {
@@ -160,6 +178,7 @@ function showRoom(service, room) {
 
   showGameSetup(app.querySelector(".game-setup"), service, room, messageFor, (config, answers) => {
     settings = config;
+    roundStatus.hidden = config?.phase !== "playing";
     renderRoster();
     playerBoard?.(config, answers);
   });

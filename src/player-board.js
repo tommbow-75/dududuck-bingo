@@ -3,7 +3,11 @@ export function filledCells(config, board) {
   return Object.values(board.cells ?? {}).filter((answer) => typeof answer === "string").length;
 }
 
-export function showPlayerBoard(panel, service, room, messageFor) {
+export function hasCompleteBoard(config, board) {
+  return filledCells(config, board) === config.boardSize ** 2;
+}
+
+export function showPlayerBoard(panel, service, room, messageFor, onRole) {
   panel.innerHTML = `
     <h2>我的棋盤</h2>
     <p class="board-progress"></p>
@@ -32,7 +36,11 @@ export function showPlayerBoard(panel, service, room, messageFor) {
   }
 
   function render() {
-    panel.hidden = config?.phase !== "arranging" || !answers || board === undefined;
+    const locked = config?.phase === "playing";
+    const participates = locked && board !== undefined && hasCompleteBoard(config, board);
+    onRole(locked && board !== undefined ? participates : null);
+    panel.hidden = (config?.phase !== "arranging" && !participates)
+      || !answers || board === undefined;
     if (panel.hidden) return;
 
     const cellCount = config.boardSize ** 2;
@@ -53,16 +61,18 @@ export function showPlayerBoard(panel, service, room, messageFor) {
     }
 
     const cells = cellsForRevision();
-    progress.textContent = `已填 ${filledCells(config, board)} / ${cellCount} 格`;
+    progress.textContent = locked
+      ? "棋盤已鎖定。"
+      : `已填 ${filledCells(config, board)} / ${cellCount} 格`;
     for (const [index, button] of cellButtons.entries()) {
       const answer = answers[cells[index]];
       button.textContent = answer ?? String(index + 1);
       button.setAttribute("aria-label", `第 ${index + 1} 格：${answer ?? "空白"}`);
       button.setAttribute("aria-pressed", String(index === selectedCell));
-      button.disabled = saving;
+      button.disabled = saving || locked;
     }
 
-    choice.hidden = selectedCell === null;
+    choice.hidden = selectedCell === null || locked;
     if (choice.hidden) return;
 
     const currentAnswer = cells[selectedCell] ?? "";
@@ -80,6 +90,7 @@ export function showPlayerBoard(panel, service, room, messageFor) {
   }
 
   answerSelect.addEventListener("change", async () => {
+    if (config?.phase !== "arranging") return;
     const cells = { ...cellsForRevision() };
     const answer = answerSelect.value;
     if (answer === "") delete cells[selectedCell];

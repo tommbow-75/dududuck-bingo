@@ -15,10 +15,10 @@
         },
         "setup": {
           ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
-          ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid && newData.exists() && (!data.exists() || data.child('phase').val() === 'draft' || (data.child('phase').val() === 'arranging' && newData.child('phase').val() === 'arranging' && newData.child('boardSize').val() !== data.child('boardSize').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) + 1 && !newData.parent().child('boards').exists()))",
-          ".validate": "newData.hasChildren(['phase', 'boardSize', 'winningLines']) && (newData.child('phase').val() === 'draft' || (newData.child('boardSize').val() === 4 ? newData.parent().child('answers').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15']) : newData.parent().child('answers').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24'])))",
+          ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid && newData.exists() && (!data.exists() || data.child('phase').val() === 'draft' || (data.child('phase').val() === 'arranging' && ((newData.child('phase').val() === 'arranging' && newData.child('boardSize').val() !== data.child('boardSize').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) + 1 && !newData.parent().child('boards').exists()) || (newData.child('phase').val() === 'playing' && newData.child('boardSize').val() === data.child('boardSize').val() && newData.child('winningLines').val() === data.child('winningLines').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0)))))",
+          ".validate": "newData.hasChildren(['phase', 'boardSize', 'winningLines']) && (newData.child('phase').val() === 'draft' || (newData.child('boardSize').val() === 4 ? newData.parent().child('answers').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15']) : newData.parent().child('answers').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24']))) && (newData.child('phase').val() === 'playing' ? (data.child('phase').val() === 'arranging' && newData.child('startingPlayerUid').isString() && newData.parent().child('members').child(newData.child('startingPlayerUid').val()).exists() && newData.parent().child('boards').child(newData.child('startingPlayerUid').val()).child('revision').val() === newData.child('boardRevision').val() && (newData.child('boardSize').val() === 4 ? newData.parent().child('boards').child(newData.child('startingPlayerUid').val()).child('cells').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15']) : newData.parent().child('boards').child(newData.child('startingPlayerUid').val()).child('cells').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24']))) : !newData.child('startingPlayerUid').exists())",
           "phase": {
-            ".validate": "newData.val() === 'draft' || newData.val() === 'arranging'"
+            ".validate": "newData.val() === 'draft' || newData.val() === 'arranging' || newData.val() === 'playing'"
           },
           "boardSize": {
             ".validate": "newData.val() === 4 || newData.val() === 5"
@@ -29,13 +29,16 @@
           "boardRevision": {
             ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
           },
+          "startingPlayerUid": {
+            ".validate": "newData.isString()"
+          },
           "$other": {
             ".validate": false
           }
         },
         "answers": {
-          ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || (data.parent().child('setup/phase').val() === 'arranging' && data.parent().child('members').child(auth.uid).exists()))",
-          ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid && newData.exists() && data.parent().child('setup/phase').val() !== 'arranging' && newData.parent().child('setup').exists()",
+          ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || ((data.parent().child('setup/phase').val() === 'arranging' || data.parent().child('setup/phase').val() === 'playing') && data.parent().child('members').child(auth.uid).exists()))",
+          ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid && newData.exists() && (!data.parent().child('setup').exists() || data.parent().child('setup/phase').val() === 'draft') && newData.parent().child('setup').exists()",
           ".validate": "newData.hasChildren()",
           "$index": {
             ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.isString() && newData.val().length > 0"
