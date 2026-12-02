@@ -86,8 +86,8 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
 
   let config;
   let answers;
-  let answersWatched = false;
-  let initialized = false;
+  let stopWatchingAnswers;
+  let initializedRevision;
   let pendingResize;
 
   function updateLimits() {
@@ -114,13 +114,14 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
     resizeButton.hidden = !room.isHost || !arranging || answers === undefined;
     if (resizeButton.hidden && resizeDialog.open) resizeDialog.close("cancel");
 
-    if (!initialized && !form.hidden) {
+    const revision = config?.boardRevision ?? 0;
+    if (initializedRevision !== revision && !form.hidden) {
       form.elements.boardSize.value = config?.boardSize ?? 4;
       form.elements.winningLines.value = config?.winningLines ?? 1;
       form.elements.callMode.value = config?.callMode ?? "random";
       form.elements.answers.value = answers.join("\n");
       updateLimits();
-      initialized = true;
+      initializedRevision = revision;
     }
     onSettings(config, answers);
   }
@@ -130,9 +131,8 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
   }
 
   function watchAnswers() {
-    if (answersWatched) return;
-    answersWatched = true;
-    service.watchAnswers(room.id, (nextAnswers) => {
+    if (stopWatchingAnswers) return;
+    stopWatchingAnswers = service.watchAnswers(room.id, (nextAnswers) => {
       answers = nextAnswers;
       answerList.replaceChildren(...answers.map((answer) => {
         const item = document.createElement("li");
@@ -140,13 +140,22 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
         return item;
       }));
       render();
-    }, onError);
+    }, (error) => {
+      stopWatchingAnswers = undefined;
+      if (room.isHost || config?.phase !== "draft") onError(error);
+    });
   }
 
   service.watchSetup(room.id, (value) => {
+    const changedRound = value?.phase === "draft" && config?.phase === "playing";
     config = value;
+    if (changedRound) status.textContent = "";
     if (room.isHost || config?.phase === "arranging" || config?.phase === "playing") {
       watchAnswers();
+    } else {
+      stopWatchingAnswers?.();
+      stopWatchingAnswers = undefined;
+      answers = undefined;
     }
     render();
   }, onError);
@@ -192,7 +201,7 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
     try {
       const settings = readSettings(form);
       for (const button of form.querySelectorAll("button")) button.disabled = true;
-      await service.saveSetup(room.id, settings, phase);
+      await service.saveSetup(room.id, settings, phase, config);
       status.textContent = phase === "draft" ? "設定已儲存。" : "已開放填格。";
     } catch (error) {
       onError(error);

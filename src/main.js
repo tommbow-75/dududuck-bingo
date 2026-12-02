@@ -105,6 +105,7 @@ function showRoom(service, room) {
       <p class="line-marquee" role="status" aria-label="連線廣播" hidden></p>
       <div class="round-calls" hidden></div>
       <div class="round-results"></div>
+      <button class="next-round" type="button" hidden>準備下一局</button>
     </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
@@ -139,6 +140,17 @@ function showRoom(service, room) {
   const roundStatus = app.querySelector(".round-status");
   const roundHeading = roundStatus.querySelector(".round-heading");
   const roundRole = roundStatus.querySelector(".round-role");
+  const nextRound = roundStatus.querySelector(".next-round");
+  nextRound.addEventListener("click", async () => {
+    nextRound.disabled = true;
+    try {
+      await service.prepareNextRound(room.id, settings);
+    } catch (error) {
+      showRosterError(error);
+    } finally {
+      nextRound.disabled = false;
+    }
+  });
   const roundStart = room.isHost
     ? showRoundStart(app.querySelector(".round-start"), service, room, messageFor)
     : null;
@@ -169,6 +181,7 @@ function showRoom(service, room) {
     roundStatus.hidden = settings?.phase !== "playing";
     roundHeading.textContent = showFinished ? "遊戲已結束" : "遊戲進行中";
     roundRole.hidden = showFinished;
+    nextRound.hidden = !room.isHost || !showFinished;
     roundCalls?.(settings, answers, completed);
     playerBoard(settings, answers, calls);
     lineAnnouncements(settings, calls);

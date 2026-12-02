@@ -110,10 +110,30 @@ export function createRoomService(database, uid) {
     );
   }
 
-  function saveSetup(roomId, { boardSize, winningLines, answers, callMode = "random" }, phase) {
+  function saveSetup(roomId, { boardSize, winningLines, answers, callMode = "random" }, phase, previous) {
     return update(roomRef(roomId), {
-      setup: { boardSize, winningLines, callMode, phase, boardRevision: 0, hostParticipates: false },
+      setup: {
+        boardSize,
+        winningLines,
+        callMode,
+        phase,
+        boardRevision: previous?.boardRevision ?? 0,
+        hostParticipates: callMode === "random" && previous?.hostParticipates === true,
+      },
       answers,
+    });
+  }
+
+  function prepareNextRound(roomId, { startingPlayerUid, ...config }) {
+    return update(roomRef(roomId), {
+      setup: { ...config, phase: "draft", boardRevision: config.boardRevision + 1 },
+      boards: null,
+      calls: null,
+      lastCall: null,
+      lineScore: null,
+      lineEvents: null,
+      firstWinners: null,
+      finish: null,
     });
   }
 
@@ -333,6 +353,6 @@ export function createRoomService(database, uid) {
     createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, watchSetup, watchAnswers,
     resizeBoard, saveBoard, watchOwnBoard, watchBoards,
     startRound, setHostParticipation, publishCall, watchCalls, watchLineEvents,
-    finishRound, watchFirstWinners, watchFinish,
+    finishRound, prepareNextRound, watchFirstWinners, watchFinish,
   };
 }
