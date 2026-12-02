@@ -12,12 +12,19 @@ import {
 } from "firebase/database";
 import { scoreCall } from "./line-scoring.js";
 import { hasCompleteBoard } from "./player-board.js";
+import { observeRoomLifetime } from "./room-lifetime.js";
 
 export const MAX_NICKNAME_LENGTH = 32;
 const roomIdPattern = /^[A-Za-z0-9_-]{20}$/;
 const invalidKey = /[.#$\[\]/\x00-\x1F\x7F]/u;
 
 export class RoomError extends Error {}
+
+export class ClosedRoomError extends RoomError {
+  constructor() {
+    super("房間已關閉");
+  }
+}
 
 export function eligibleRoomPlayers(room, config, members) {
   const guests = members.filter(({ uid }) => uid !== room.hostUid);
@@ -35,24 +42,32 @@ function orderedMembers(snapshot) {
 
 export function createRoomService(database, uid, writeOnline) {
   const roomsRef = ref(database, "rooms");
+  const subscriptions = new Map();
   let hostSession;
 
   function roomRef(roomId) {
     if (!roomIdPattern.test(roomId)) {
-      throw new RoomError("房間已關閉");
+      throw new ClosedRoomError();
     }
     return child(roomsRef, roomId);
   }
 
   async function findRoom(roomId) {
     const target = roomRef(roomId);
-    const [host, membership] = await Promise.all([
-      get(child(target, "hostUid")),
-      get(child(target, `members/${uid}`)),
-    ]);
+    let host;
+    let membership;
+    try {
+      [host, membership] = await Promise.all([
+        get(child(target, "hostUid")),
+        get(child(target, `members/${uid}`)),
+      ]);
+    } catch (error) {
+      if (String(error.code).toLowerCase() === "permission_denied") throw new ClosedRoomError();
+      throw error;
+    }
 
     if (!host.exists()) {
-      throw new RoomError("房間已關閉");
+      throw new ClosedRoomError();
     }
 
     return {
@@ -67,6 +82,34 @@ export function createRoomService(database, uid, writeOnline) {
     const target = push(roomsRef);
     await set(target, { hostUid: uid, createdAt: serverTimestamp() });
     return { id: target.key, hostUid: uid, isHost: true, membership: null };
+  }
+
+  function trackSubscription(roomId, unsubscribe) {
+    const active = subscriptions.get(roomId) ?? new Set();
+    active.add(unsubscribe);
+    subscriptions.set(roomId, active);
+    return () => { if (active.delete(unsubscribe)) unsubscribe(); };
+  }
+
+  function watch(roomId, path, onSnapshot, onError) {
+    return trackSubscription(roomId, onValue(child(roomRef(roomId), path), onSnapshot, onError));
+  }
+
+  function watchRoomLifetime(roomId, onClose, onError) {
+    trackSubscription(roomId, observeRoomLifetime(database, roomRef(roomId), onClose, onError));
+  }
+
+  function stopWatchingRoom(roomId) {
+    const active = subscriptions.get(roomId);
+    if (!active) return;
+    subscriptions.delete(roomId);
+    for (const unsubscribe of active) unsubscribe();
+    active.clear();
+  }
+
+  function closeRoom(roomId) {
+    const session = requireHostConnection(roomId);
+    return writeOnline(roomId, null, () => requireHostConnection(roomId, session));
   }
 
   async function joinRoom(roomId, rawNickname) {
@@ -103,13 +146,9 @@ export function createRoomService(database, uid, writeOnline) {
   }
 
   function watchMembers(roomId, onMembers, onError) {
-    return onValue(
-      child(roomRef(roomId), "members"),
-      (snapshot) => {
-        onMembers(orderedMembers(snapshot));
-      },
-      onError,
-    );
+    watch(roomId, "members", (snapshot) => {
+      onMembers(orderedMembers(snapshot));
+    }, onError);
   }
 
   function connectHost(roomId, onConnection, onError) {
@@ -140,16 +179,23 @@ export function createRoomService(database, uid, writeOnline) {
 
     window.addEventListener("online", notifyConnection);
     window.addEventListener("offline", notifyConnection);
-    onValue(ref(database, ".info/connected"), (snapshot) => {
+    const stopConnectionWatch = onValue(ref(database, ".info/connected"), (snapshot) => {
       active = snapshot.val() === true ? push(connections) : undefined;
       registered = false;
       notifyConnection();
       if (active) void register(active).catch(onError);
     }, onError);
+    trackSubscription(roomId, () => {
+      active = undefined;
+      hostSession = undefined;
+      stopConnectionWatch();
+      window.removeEventListener("online", notifyConnection);
+      window.removeEventListener("offline", notifyConnection);
+    });
   }
 
   function watchHostPresence(roomId, onPresence, onError) {
-    return onValue(child(roomRef(roomId), "hostConnections"), (snapshot) => {
+    watch(roomId, "hostConnections", (snapshot) => {
       onPresence(snapshot.exists());
     }, onError);
   }
@@ -170,6 +216,7 @@ export function createRoomService(database, uid, writeOnline) {
         phase,
         boardRevision: previous?.boardRevision ?? 0,
         hostParticipates: callMode === "random" && previous?.hostParticipates === true,
+        hostActivity: serverTimestamp(),
       },
       answers,
     });
@@ -177,7 +224,7 @@ export function createRoomService(database, uid, writeOnline) {
 
   function prepareNextRound(roomId, { startingPlayerUid, ...config }) {
     return update(roomRef(roomId), {
-      setup: { ...config, phase: "draft", boardRevision: config.boardRevision + 1 },
+      setup: { ...config, phase: "draft", boardRevision: config.boardRevision + 1, hostActivity: serverTimestamp() },
       boards: null,
       calls: null,
       lastCall: null,
@@ -194,7 +241,7 @@ export function createRoomService(database, uid, writeOnline) {
         return;
       }
       const hostParticipates = callMode === "random" && config.hostParticipates === true;
-      return { ...config, callMode, hostParticipates };
+      return { ...config, callMode, hostParticipates, hostActivity: serverTimestamp() };
     }, { applyLocally: false });
     if (!result.committed) throw new RoomError("遊戲設定已變更，請重新確認叫號模式。");
   }
@@ -206,6 +253,7 @@ export function createRoomService(database, uid, writeOnline) {
         boardSize,
         winningLines,
         boardRevision: (config.boardRevision ?? 0) + 1,
+        hostActivity: serverTimestamp(),
       },
       boards: null,
     });
@@ -224,13 +272,13 @@ export function createRoomService(database, uid, writeOnline) {
   }
 
   function watchOwnBoard(roomId, onBoard, onError) {
-    return onValue(child(roomRef(roomId), `boards/${uid}`), (snapshot) => {
+    watch(roomId, `boards/${uid}`, (snapshot) => {
       onBoard(snapshot.val());
     }, onError);
   }
 
   function watchBoards(roomId, onBoards, onError) {
-    return onValue(child(roomRef(roomId), "boards"), (snapshot) => {
+    watch(roomId, "boards", (snapshot) => {
       onBoards(snapshot.val() ?? {});
     }, onError);
   }
@@ -241,7 +289,7 @@ export function createRoomService(database, uid, writeOnline) {
         || (config.boardRevision ?? 0) !== revision) {
         return;
       }
-      return { ...config, hostParticipates };
+      return { ...config, hostParticipates, hostActivity: serverTimestamp() };
     }, { applyLocally: false });
     if (!result.committed) throw new RoomError("遊戲設定已變更，請重新確認參賽設定。");
   }
@@ -270,6 +318,7 @@ export function createRoomService(database, uid, writeOnline) {
         [`calls/${answerId}`]: sequence,
         lastCall: { answerId, sequence, revision },
         lineScore: { sequence, revision, totals, hasAnnouncement },
+        "setup/hostActivity": serverTimestamp(),
       };
       if (hasAnnouncement) {
         writes[`lineEvents/${answerId}`] = { sequence, revision, players: playersWithNewLines };
@@ -322,7 +371,8 @@ export function createRoomService(database, uid, writeOnline) {
       }
 
       const outcome = { revision, sequence, reason: "host", totals };
-      await writeOnline(roomId, { finish: outcome }, () => requireHostConnection(roomId, session));
+      await writeOnline(roomId, { finish: outcome, "setup/hostActivity": serverTimestamp() },
+        () => requireHostConnection(roomId, session));
     } catch (error) {
       if (String(error.code).toLowerCase() === "permission_denied") {
         throw new RoomError(changed);
@@ -332,19 +382,19 @@ export function createRoomService(database, uid, writeOnline) {
   }
 
   function watchFirstWinners(roomId, onWinners, onError) {
-    return onValue(child(roomRef(roomId), "firstWinners"), (snapshot) => {
+    watch(roomId, "firstWinners", (snapshot) => {
       onWinners(snapshot.val());
     }, onError);
   }
 
   function watchFinish(roomId, onFinish, onError) {
-    return onValue(child(roomRef(roomId), "finish"), (snapshot) => {
+    watch(roomId, "finish", (snapshot) => {
       onFinish(snapshot.val());
     }, onError);
   }
 
   function watchCalls(roomId, onCalls, onError) {
-    return onValue(child(roomRef(roomId), "calls"), (snapshot) => {
+    watch(roomId, "calls", (snapshot) => {
       const calls = [];
       snapshot.forEach((call) => {
         calls.push({ answerId: call.key, sequence: call.val() });
@@ -355,7 +405,7 @@ export function createRoomService(database, uid, writeOnline) {
   }
 
   function watchLineEvents(roomId, onEvents, onError) {
-    return onValue(child(roomRef(roomId), "lineEvents"), (snapshot) => {
+    watch(roomId, "lineEvents", (snapshot) => {
       const events = [];
       snapshot.forEach((event) => { events.push({ answerId: event.key, ...event.val() }); });
       events.sort((left, right) => left.sequence - right.sequence);
@@ -370,7 +420,7 @@ export function createRoomService(database, uid, writeOnline) {
         if (config?.phase !== "arranging" || (config.boardRevision ?? 0) !== revision) {
           return;
         }
-        return { ...config, phase: "playing", boardRevision: revision, startingPlayerUid };
+        return { ...config, phase: "playing", boardRevision: revision, startingPlayerUid, hostActivity: serverTimestamp() };
       }, { applyLocally: false });
       if (!result.committed) throw new RoomError(changed);
     } catch (error) {
@@ -382,13 +432,13 @@ export function createRoomService(database, uid, writeOnline) {
   }
 
   function watchSetup(roomId, onSetup, onError) {
-    return onValue(child(roomRef(roomId), "setup"), (snapshot) => {
+    watch(roomId, "setup", (snapshot) => {
       onSetup(snapshot.val());
     }, onError);
   }
 
   function watchAnswers(roomId, onAnswers, onError) {
-    return onValue(child(roomRef(roomId), "answers"), (snapshot) => {
+    return watch(roomId, "answers", (snapshot) => {
       const answers = [];
       snapshot.forEach((answer) => {
         answers.push(answer.val());
@@ -399,6 +449,7 @@ export function createRoomService(database, uid, writeOnline) {
 
   return {
     createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, watchSetup, watchAnswers,
+    closeRoom, watchRoomLifetime, stopWatchingRoom,
     connectHost, watchHostPresence,
     resizeBoard, saveBoard, watchOwnBoard, watchBoards,
     startRound, setHostParticipation, publishCall, watchCalls, watchLineEvents,

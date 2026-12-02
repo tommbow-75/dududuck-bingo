@@ -27,8 +27,8 @@ function onlineRoomWriter(config, user, useEmulator) {
     let response;
     try {
       response = await fetch(url, {
-        method: "PATCH",
-        body: JSON.stringify(changes),
+        method: changes === null ? "DELETE" : "PATCH",
+        body: changes === null ? undefined : JSON.stringify(changes),
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
         redirect: "error",

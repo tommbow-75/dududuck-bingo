@@ -7,6 +7,7 @@ import { showRoundCalls } from "./round-calls.js";
 import { showRoundResults } from "./round-results.js";
 import { showRoundStart } from "./round-start.js";
 import {
+  ClosedRoomError,
   createRoomService,
   eligibleRoomPlayers,
   MAX_NICKNAME_LENGTH,
@@ -26,6 +27,11 @@ function roomUrl(roomId) {
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set("room", roomId);
   return url.href;
+}
+
+function showClosedRoom() {
+  app.innerHTML = '<h1>房間已關閉</h1><a>回首頁</a>';
+  app.querySelector("a").href = location.pathname;
 }
 
 function showHome(service) {
@@ -68,13 +74,29 @@ function showJoin(service, room) {
   const status = form.querySelector("[role='status']");
   input.maxLength = MAX_NICKNAME_LENGTH;
 
+  function closeJoinView() {
+    service.stopWatchingRoom(room.id);
+    showClosedRoom();
+  }
+  service.watchRoomLifetime(room.id, closeJoinView, (error) => {
+    status.textContent = messageFor(error);
+  });
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     button.disabled = true;
     status.textContent = "正在加入…";
     try {
-      showRoom(service, await service.joinRoom(room.id, input.value));
+      const joined = await service.joinRoom(room.id, input.value);
+      if (!form.isConnected) return;
+      service.stopWatchingRoom(room.id);
+      showRoom(service, joined);
     } catch (error) {
+      if (!form.isConnected) return;
+      if (error instanceof ClosedRoomError) {
+        closeJoinView();
+        return;
+      }
       status.textContent = messageFor(error);
       button.disabled = false;
     }
@@ -91,6 +113,15 @@ function showRoom(service, room) {
       <h2>掃碼加入</h2>
       <img width="240" height="240" alt="加入房間的 QR Code" hidden>
       <a>房間加入網址</a>
+      <button class="close-room" type="button" disabled>關閉房間</button>
+      <dialog class="close-room-dialog" aria-label="關閉房間">
+        <p>關閉後會刪除遊戲資料。</p>
+        <form method="dialog">
+          <button value="cancel">取消</button>
+          <button value="confirm">確認關房</button>
+        </form>
+      </dialog>
+      <p role="status" class="close-room-feedback feedback"></p>
     </section>
     <section class="roster">
       <h2 id="roster-heading">入房名單</h2>
@@ -116,12 +147,38 @@ function showRoom(service, room) {
     ? "房主"
     : room.membership.nickname;
 
+  function closeRoomView() {
+    service.stopWatchingRoom(room.id);
+    showClosedRoom();
+  }
+
+  const closeButton = app.querySelector(".close-room");
+
   if (room.isHost) {
     const share = app.querySelector(".share");
     const link = share.querySelector("a");
     const image = share.querySelector("img");
+    const closeDialog = share.querySelector(".close-room-dialog");
+    const closeFeedback = share.querySelector(".close-room-feedback");
     link.href = roomUrl(room.id);
     share.hidden = false;
+
+    closeButton.addEventListener("click", () => {
+      closeDialog.returnValue = "";
+      closeDialog.showModal();
+    });
+    closeDialog.addEventListener("close", async () => {
+      if (closeDialog.returnValue !== "confirm") return;
+      closeButton.disabled = true;
+      closeFeedback.textContent = "";
+      try {
+        await service.closeRoom(room.id);
+        if (closeButton.isConnected) closeRoomView();
+      } catch (error) {
+        closeFeedback.textContent = messageFor(error);
+        closeButton.disabled = hostConnected !== true;
+      }
+    });
 
     QRCode.toDataURL(link.href, {
       width: 240,
@@ -216,6 +273,8 @@ function showRoom(service, room) {
     rosterStatus.textContent = messageFor(error);
   }
 
+  service.watchRoomLifetime(room.id, closeRoomView, showRosterError);
+
   service.watchMembers(room.id, (value) => {
     members = value;
     renderRoster();
@@ -235,6 +294,7 @@ function showRoom(service, room) {
   if (room.isHost) {
     service.connectHost(room.id, (value) => {
       hostConnected = value;
+      closeButton.disabled = !value;
       renderRound();
     }, showRosterError);
     service.watchBoards(room.id, (value) => {
@@ -275,6 +335,10 @@ async function openApp() {
 }
 
 openApp().catch((error) => {
+  if (error instanceof ClosedRoomError) {
+    showClosedRoom();
+    return;
+  }
   const status = app.querySelector("[role='status']");
   status.textContent = messageFor(error);
 });
