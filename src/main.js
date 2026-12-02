@@ -4,6 +4,7 @@ import { showGameSetup } from "./game-setup.js";
 import { showLineAnnouncements } from "./line-announcements.js";
 import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
 import { showRoundCalls } from "./round-calls.js";
+import { showRoundResults } from "./round-results.js";
 import { showRoundStart } from "./round-start.js";
 import {
   createRoomService,
@@ -99,10 +100,11 @@ function showRoom(service, room) {
     </section>
     <section class="round-start" aria-label="準備開局" hidden></section>
     <section class="round-status" aria-label="遊戲進度" hidden>
-      <h2>遊戲進行中</h2>
+      <h2 class="round-heading">遊戲進行中</h2>
       <p class="round-role" aria-live="polite"></p>
       <p class="line-marquee" role="status" aria-label="連線廣播" hidden></p>
       <div class="round-calls" hidden></div>
+      <div class="round-results"></div>
     </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
@@ -135,6 +137,7 @@ function showRoom(service, room) {
   const emptyRoster = app.querySelector(".roster-empty");
   const rosterStatus = app.querySelector(".roster [role='status']");
   const roundStatus = app.querySelector(".round-status");
+  const roundHeading = roundStatus.querySelector(".round-heading");
   const roundRole = roundStatus.querySelector(".round-role");
   const roundStart = room.isHost
     ? showRoundStart(app.querySelector(".round-start"), service, room, messageFor)
@@ -149,12 +152,28 @@ function showRoom(service, room) {
   let settings;
   let answers;
   let calls = [];
+  let firstWinners;
+  let finish;
   const lineAnnouncements = showLineAnnouncements(roundStatus.querySelector(".line-marquee"), service, room, showRosterError);
-  const roundCalls = showRoundCalls(roundStatus.querySelector(".round-calls"), service, room, messageFor, (value) => {
+  const roundResults = showRoundResults(roundStatus.querySelector(".round-results"));
+  let roundCalls;
+  roundCalls = showRoundCalls(roundStatus.querySelector(".round-calls"), service, room, messageFor, (value) => {
     calls = value;
+    renderRound();
+  });
+
+  function renderRound() {
+    const completed = finish && finish.revision === settings?.boardRevision ? finish : null;
+    const sequence = calls.at(-1)?.sequence ?? 0;
+    const showFinished = completed !== null && completed.sequence <= sequence;
+    roundStatus.hidden = settings?.phase !== "playing";
+    roundHeading.textContent = showFinished ? "遊戲已結束" : "遊戲進行中";
+    roundRole.hidden = showFinished;
+    roundCalls?.(settings, answers, completed);
     playerBoard(settings, answers, calls);
     lineAnnouncements(settings, calls);
-  });
+    roundResults(settings, eligibleRoomPlayers(room, settings, members), sequence, firstWinners, completed);
+  }
 
   function renderRoster() {
     const players = eligibleRoomPlayers(room, settings, members);
@@ -180,6 +199,17 @@ function showRoom(service, room) {
   service.watchMembers(room.id, (value) => {
     members = value;
     renderRoster();
+    renderRound();
+  }, showRosterError);
+
+  service.watchFirstWinners(room.id, (value) => {
+    firstWinners = value;
+    renderRound();
+  }, showRosterError);
+
+  service.watchFinish(room.id, (value) => {
+    finish = value;
+    renderRound();
   }, showRosterError);
 
   if (room.isHost) {
@@ -192,11 +222,8 @@ function showRoom(service, room) {
   showGameSetup(app.querySelector(".game-setup"), service, room, messageFor, (config, nextAnswers) => {
     settings = config;
     answers = nextAnswers;
-    roundStatus.hidden = config?.phase !== "playing";
     renderRoster();
-    roundCalls(config, answers);
-    playerBoard(config, answers, calls);
-    lineAnnouncements(config, calls);
+    renderRound();
   });
 }
 

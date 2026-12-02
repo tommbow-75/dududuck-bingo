@@ -10,6 +10,7 @@ import {
   update,
 } from "firebase/database";
 import { scoreCall } from "./line-scoring.js";
+import { hasCompleteBoard } from "./player-board.js";
 
 export const MAX_NICKNAME_LENGTH = 32;
 const roomIdPattern = /^[A-Za-z0-9_-]{20}$/;
@@ -178,13 +179,14 @@ export function createRoomService(database, uid) {
     const target = roomRef(roomId);
     const changed = "叫號紀錄已變更，請確認後再叫號。";
     try {
-      const [setup, boards, members, calls] = await Promise.all(
-        ["setup", "boards", "members", "calls"].map((path) => get(child(target, path))),
+      const [setup, boards, members, calls, answers, firstWinners, finish] = await Promise.all(
+        ["setup", "boards", "members", "calls", "answers", "firstWinners", "finish"]
+          .map((path) => get(child(target, path))),
       );
       const config = setup.val();
       const calledAnswers = [];
       calls.forEach((answer) => { calledAnswers.push(answer.key); });
-      if (config?.phase !== "playing" || config.boardRevision !== revision
+      if (finish.exists() || config?.phase !== "playing" || config.boardRevision !== revision
         || calledAnswers.length !== sequence - 1 || calledAnswers.includes(answerId)) {
         throw new RoomError(changed);
       }
@@ -200,6 +202,17 @@ export function createRoomService(database, uid) {
       if (hasAnnouncement) {
         writes[`lineEvents/${answerId}`] = { sequence, revision, players: playersWithNewLines };
       }
+      if (!firstWinners.exists()) {
+        const winners = Object.fromEntries(Object.entries(totals)
+          .filter(([, total]) => total >= config.winningLines)
+          .map(([playerUid]) => [playerUid, true]));
+        if (Object.keys(winners).length > 0) {
+          writes.firstWinners = { sequence, revision, players: winners };
+        }
+      }
+      if (sequence === answers.size) {
+        writes.finish = { revision, sequence, reason: "answers", totals };
+      }
       await update(target, writes);
     } catch (error) {
       if (String(error.code).toLowerCase() === "permission_denied") {
@@ -207,6 +220,59 @@ export function createRoomService(database, uid) {
       }
       throw error;
     }
+  }
+
+  async function finishRound(roomId, revision, sequence) {
+    const target = roomRef(roomId);
+    const changed = "叫號進度已變更，請確認最新結果後再結束遊戲。";
+    try {
+      const [setup, score] = await Promise.all(
+        ["setup", "lineScore"].map((path) => get(child(target, path))),
+      );
+      const config = setup.val();
+      const currentScore = score.val();
+      if (config?.phase !== "playing" || config.boardRevision !== revision
+        || (currentScore?.sequence ?? 0) !== sequence) {
+        throw new RoomError(changed);
+      }
+
+      let totals = currentScore?.totals;
+      if (sequence === 0) {
+        const [boards, members] = await Promise.all(
+          ["boards", "members"].map((path) => get(child(target, path))),
+        );
+        const players = eligibleRoomPlayers({ hostUid: uid }, config, orderedMembers(members));
+        const roomBoards = boards.val() ?? {};
+        totals = Object.fromEntries(players
+          .filter(({ uid: playerUid }) => hasCompleteBoard(config, roomBoards[playerUid]))
+          .map(({ uid: playerUid }) => [playerUid, 0]));
+      }
+
+      const outcome = { revision, sequence, reason: "host", totals };
+      const result = await runTransaction(
+        child(target, "finish"),
+        (current) => current ? undefined : outcome,
+        { applyLocally: false },
+      );
+      if (!result.committed) throw new RoomError(changed);
+    } catch (error) {
+      if (String(error.code).toLowerCase() === "permission_denied") {
+        throw new RoomError(changed);
+      }
+      throw error;
+    }
+  }
+
+  function watchFirstWinners(roomId, onWinners, onError) {
+    return onValue(child(roomRef(roomId), "firstWinners"), (snapshot) => {
+      onWinners(snapshot.val());
+    }, onError);
+  }
+
+  function watchFinish(roomId, onFinish, onError) {
+    return onValue(child(roomRef(roomId), "finish"), (snapshot) => {
+      onFinish(snapshot.val());
+    }, onError);
   }
 
   function watchCalls(roomId, onCalls, onError) {
@@ -267,5 +333,6 @@ export function createRoomService(database, uid) {
     createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, watchSetup, watchAnswers,
     resizeBoard, saveBoard, watchOwnBoard, watchBoards,
     startRound, setHostParticipation, publishCall, watchCalls, watchLineEvents,
+    finishRound, watchFirstWinners, watchFinish,
   };
 }

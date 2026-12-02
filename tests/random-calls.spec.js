@@ -36,11 +36,16 @@ test("房主選擇參賽後可以排格，隨機叫出所有答案並自動標�
     const board = page.getByRole("region", { name: "我的棋盤" });
     await expect(board.getByRole("button", { name: /已標記/ })).toHaveCount(16);
     await expect(next).toBeDisabled();
+    await expect(spectator.getByRole("heading", { name: "遊戲已結束" })).toBeVisible();
+    await expect(spectator.getByText(`目前叫號：${published.at(-1)}`)).toBeVisible();
+    const finalScore = spectator.getByRole("table", { name: "最終成績" }).locator("tbody tr");
+    await expect(finalScore.getByRole("cell")).toHaveText(["1", "房主", "10", "獲勝"]);
 
     await spectator.reload();
     await spectator.getByText("叫號紀錄", { exact: true }).click();
     await expect(spectator.getByRole("list", { name: "叫號紀錄" }).getByRole("listitem"))
       .toHaveCount(17);
+    await expect(finalScore.getByRole("cell")).toHaveText(["1", "房主", "10", "獲勝"]);
   } finally {
     await spectator.close();
   }

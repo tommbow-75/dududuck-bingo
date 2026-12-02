@@ -152,6 +152,27 @@ dialog {
   font-weight: 700;
 }
 
+.finish-round {
+  margin: 0.75rem 0 0;
+}
+
+.round-results table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.round-results caption {
+  margin: 0.8rem 0;
+  font-weight: 700;
+  text-align: left;
+}
+
+.round-results :is(th, td) {
+  padding: 0.45rem 0.25rem;
+  border-bottom: 1px solid #527063;
+}
+
 .board-choice {
   margin-top: 1rem;
 }

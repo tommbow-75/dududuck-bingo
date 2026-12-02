@@ -13,6 +13,7 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
       <select id="manual-answer" required></select>
       <button type="submit">公布答案</button>
     </form>
+    <button class="finish-round" type="button" hidden>結束遊戲</button>
     <details>
       <summary>叫號紀錄</summary>
       <ol aria-label="叫號紀錄"></ol>
@@ -25,11 +26,13 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
   const manual = panel.querySelector(".manual-call");
   const manualAnswer = manual.querySelector("select");
   const manualPublish = manual.querySelector("button");
+  const finishButton = panel.querySelector(".finish-round");
   const history = panel.querySelector("ol");
   const status = panel.querySelector("[role='status']");
   let config;
   let answers;
   let calls;
+  let finish;
   let publishing = false;
 
   function render() {
@@ -43,8 +46,10 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
     const remaining = uncalledAnswers(answers, calls);
     const manualMode = config.callMode === "manual";
     next.hidden = !room.isHost || manualMode;
-    next.disabled = remaining.length === 0;
+    next.disabled = finish !== null || remaining.length === 0;
     manual.hidden = !room.isHost || !manualMode;
+    finishButton.hidden = !room.isHost || finish !== null;
+    finishButton.disabled = false;
 
     if (!manual.hidden) {
       const selected = manualAnswer.value;
@@ -53,8 +58,8 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
         ...remaining.map(({ answer, answerId }) => new Option(answer, answerId)),
       );
       if (remaining.some(({ answerId }) => answerId === selected)) manualAnswer.value = selected;
-      manualAnswer.disabled = remaining.length === 0;
-      manualPublish.disabled = manualAnswer.value === "";
+      manualAnswer.disabled = finish !== null || remaining.length === 0;
+      manualPublish.disabled = finish !== null || manualAnswer.value === "";
     }
 
     history.replaceChildren(...calls.map(({ answerId }) => {
@@ -79,22 +84,28 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
     syncCalls();
   }, onError);
 
-  async function announce(answerId) {
-    if (!room.isHost || config?.phase !== "playing" || publishing || !answerId) return;
+  async function updateRound(operation) {
+    if (!room.isHost || config?.phase !== "playing" || finish !== null || publishing) return;
     publishing = true;
     next.disabled = true;
     manualAnswer.disabled = true;
     manualPublish.disabled = true;
+    finishButton.disabled = true;
     status.textContent = "";
     try {
-      const sequence = (calls.at(-1)?.sequence ?? 0) + 1;
-      await service.publishCall(room.id, config.boardRevision, answerId, sequence);
+      await operation();
     } catch (error) {
       onError(error);
     } finally {
       publishing = false;
       syncCalls();
     }
+  }
+
+  function announce(answerId) {
+    if (!answerId) return;
+    const sequence = (calls.at(-1)?.sequence ?? 0) + 1;
+    void updateRound(() => service.publishCall(room.id, config.boardRevision, answerId, sequence));
   }
 
   next.addEventListener("click", () => {
@@ -105,7 +116,7 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
   });
 
   manualAnswer.addEventListener("change", () => {
-    manualPublish.disabled = manualAnswer.value === "";
+    manualPublish.disabled = finish !== null || manualAnswer.value === "";
   });
 
   manual.addEventListener("submit", (event) => {
@@ -113,9 +124,15 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
     if (config?.callMode === "manual") void announce(manualAnswer.value);
   });
 
-  return (nextConfig, nextAnswers) => {
+  finishButton.addEventListener("click", () => {
+    const sequence = calls.at(-1)?.sequence ?? 0;
+    void updateRound(() => service.finishRound(room.id, config.boardRevision, sequence));
+  });
+
+  return (nextConfig, nextAnswers, nextFinish) => {
     config = nextConfig;
     answers = nextAnswers;
+    finish = nextFinish;
     render();
   };
 }
