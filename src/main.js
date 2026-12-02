@@ -102,9 +102,11 @@ function showRoom(service, room) {
     <section class="round-status" aria-label="遊戲進度" hidden>
       <h2 class="round-heading">遊戲進行中</h2>
       <p class="round-role" aria-live="polite"></p>
+      <p class="host-connection" role="status" hidden></p>
       <p class="line-marquee" role="status" aria-label="連線廣播" hidden></p>
       <div class="round-calls" hidden></div>
       <div class="round-results"></div>
+      <button class="next-round" type="button" hidden>準備下一局</button>
     </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
@@ -139,6 +141,18 @@ function showRoom(service, room) {
   const roundStatus = app.querySelector(".round-status");
   const roundHeading = roundStatus.querySelector(".round-heading");
   const roundRole = roundStatus.querySelector(".round-role");
+  const hostConnection = roundStatus.querySelector(".host-connection");
+  const nextRound = roundStatus.querySelector(".next-round");
+  nextRound.addEventListener("click", async () => {
+    nextRound.disabled = true;
+    try {
+      await service.prepareNextRound(room.id, settings);
+    } catch (error) {
+      showRosterError(error);
+    } finally {
+      nextRound.disabled = false;
+    }
+  });
   const roundStart = room.isHost
     ? showRoundStart(app.querySelector(".round-start"), service, room, messageFor)
     : null;
@@ -154,6 +168,7 @@ function showRoom(service, room) {
   let calls = [];
   let firstWinners;
   let finish;
+  let hostConnected;
   const lineAnnouncements = showLineAnnouncements(roundStatus.querySelector(".line-marquee"), service, room, showRosterError);
   const roundResults = showRoundResults(roundStatus.querySelector(".round-results"));
   let roundCalls;
@@ -169,7 +184,12 @@ function showRoom(service, room) {
     roundStatus.hidden = settings?.phase !== "playing";
     roundHeading.textContent = showFinished ? "遊戲已結束" : "遊戲進行中";
     roundRole.hidden = showFinished;
-    roundCalls?.(settings, answers, completed);
+    nextRound.hidden = !room.isHost || !showFinished;
+    hostConnection.hidden = showFinished || hostConnected !== false;
+    hostConnection.textContent = room.isHost
+      ? "你已離線，重新連線後可接續叫號。"
+      : "房主已離線，叫號暫停。";
+    roundCalls?.(settings, answers, completed, hostConnected === true);
     playerBoard(settings, answers, calls);
     lineAnnouncements(settings, calls);
     roundResults(settings, eligibleRoomPlayers(room, settings, members), sequence, firstWinners, completed);
@@ -213,9 +233,18 @@ function showRoom(service, room) {
   }, showRosterError);
 
   if (room.isHost) {
+    service.connectHost(room.id, (value) => {
+      hostConnected = value;
+      renderRound();
+    }, showRosterError);
     service.watchBoards(room.id, (value) => {
       boards = value;
       renderRoster();
+    }, showRosterError);
+  } else {
+    service.watchHostPresence(room.id, (value) => {
+      hostConnected = value;
+      renderRound();
     }, showRosterError);
   }
 
@@ -228,8 +257,8 @@ function showRoom(service, room) {
 }
 
 async function openApp() {
-  const { database, user } = await connectFirebase();
-  const service = createRoomService(database, user.uid);
+  const { database, user, writeOnline } = await connectFirebase();
+  const service = createRoomService(database, user.uid, writeOnline);
   const roomId = new URLSearchParams(location.search).get("room");
 
   if (roomId === null) {

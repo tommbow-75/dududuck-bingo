@@ -1,6 +1,7 @@
 import {
   child,
   get,
+  onDisconnect,
   onValue,
   push,
   ref,
@@ -32,8 +33,9 @@ function orderedMembers(snapshot) {
   return members.sort((left, right) => left.joinedAt - right.joinedAt);
 }
 
-export function createRoomService(database, uid) {
+export function createRoomService(database, uid, writeOnline) {
   const roomsRef = ref(database, "rooms");
+  let hostSession;
 
   function roomRef(roomId) {
     if (!roomIdPattern.test(roomId)) {
@@ -110,10 +112,80 @@ export function createRoomService(database, uid) {
     );
   }
 
-  function saveSetup(roomId, { boardSize, winningLines, answers, callMode = "random", placementQuota = 0 }, phase) {
+  function connectHost(roomId, onConnection, onError) {
+    const connections = child(roomRef(roomId), "hostConnections");
+    const localKeys = new Set();
+    let active;
+    let registered = false;
+
+    function notifyConnection() {
+      if (registered && navigator.onLine) hostSession ??= { roomId };
+      else hostSession = undefined;
+      onConnection(hostSession !== undefined);
+    }
+
+    async function register(connection) {
+      await onDisconnect(connection).remove();
+      if (active !== connection) return;
+      const changes = Object.fromEntries([...localKeys].map((key) => [key, null]));
+      changes[connection.key] = true;
+      localKeys.add(connection.key);
+      await update(connections, changes);
+      if (active !== connection) return;
+      localKeys.clear();
+      localKeys.add(connection.key);
+      registered = true;
+      notifyConnection();
+    }
+
+    window.addEventListener("online", notifyConnection);
+    window.addEventListener("offline", notifyConnection);
+    onValue(ref(database, ".info/connected"), (snapshot) => {
+      active = snapshot.val() === true ? push(connections) : undefined;
+      registered = false;
+      notifyConnection();
+      if (active) void register(active).catch(onError);
+    }, onError);
+  }
+
+  function watchHostPresence(roomId, onPresence, onError) {
+    return onValue(child(roomRef(roomId), "hostConnections"), (snapshot) => {
+      onPresence(snapshot.exists());
+    }, onError);
+  }
+
+  function requireHostConnection(roomId, session = hostSession) {
+    if (session?.roomId !== roomId || session !== hostSession || !navigator.onLine) {
+      throw new RoomError("你已離線，重新連線後可接續叫號。");
+    }
+    return session;
+  }
+
+  function saveSetup(roomId, { boardSize, winningLines, answers, callMode = "random", placementQuota = 0 }, phase, previous) {
     return update(roomRef(roomId), {
-      setup: { boardSize, winningLines, callMode, placementQuota, phase, boardRevision: 0, hostParticipates: false },
+      setup: {
+        boardSize,
+        winningLines,
+        callMode,
+        placementQuota,
+        phase,
+        boardRevision: previous?.boardRevision ?? 0,
+        hostParticipates: callMode === "random" && previous?.hostParticipates === true,
+      },
       answers,
+    });
+  }
+
+  function prepareNextRound(roomId, { startingPlayerUid, ...config }) {
+    return update(roomRef(roomId), {
+      setup: { ...config, phase: "draft", boardRevision: config.boardRevision + 1 },
+      boards: null,
+      calls: null,
+      lastCall: null,
+      lineScore: null,
+      lineEvents: null,
+      firstWinners: null,
+      finish: null,
     });
   }
 
@@ -186,6 +258,7 @@ export function createRoomService(database, uid) {
   }
 
   async function publishCall(roomId, revision, answerId, sequence) {
+    const session = requireHostConnection(roomId);
     const target = roomRef(roomId);
     const changed = "叫號紀錄已變更，請確認後再叫號。";
     try {
@@ -241,7 +314,7 @@ export function createRoomService(database, uid) {
         writes.finish = { revision, sequence, reason: exhausted ? "answers" : "quota", totals };
         if (placements) writes.finish.placements = placements;
       }
-      await update(target, writes);
+      await writeOnline(roomId, writes, () => requireHostConnection(roomId, session));
     } catch (error) {
       if (String(error.code).toLowerCase() === "permission_denied") {
         throw new RoomError(changed);
@@ -251,6 +324,7 @@ export function createRoomService(database, uid) {
   }
 
   async function finishRound(roomId, revision, sequence) {
+    const session = requireHostConnection(roomId);
     const target = roomRef(roomId);
     const changed = "叫號進度已變更，請確認最新結果後再結束遊戲。";
     try {
@@ -278,12 +352,7 @@ export function createRoomService(database, uid) {
 
       const outcome = { revision, sequence, reason: "host", totals };
       if (currentScore?.placements) outcome.placements = currentScore.placements;
-      const result = await runTransaction(
-        child(target, "finish"),
-        (current) => current ? undefined : outcome,
-        { applyLocally: false },
-      );
-      if (!result.committed) throw new RoomError(changed);
+      await writeOnline(roomId, { finish: outcome }, () => requireHostConnection(roomId, session));
     } catch (error) {
       if (String(error.code).toLowerCase() === "permission_denied") {
         throw new RoomError(changed);
@@ -360,8 +429,9 @@ export function createRoomService(database, uid) {
 
   return {
     createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, setPlacementQuota, watchSetup, watchAnswers,
+    connectHost, watchHostPresence,
     resizeBoard, saveBoard, watchOwnBoard, watchBoards,
     startRound, setHostParticipation, publishCall, watchCalls, watchLineEvents,
-    finishRound, watchFirstWinners, watchFinish,
+    finishRound, prepareNextRound, watchFirstWinners, watchFinish,
   };
 }
