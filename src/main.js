@@ -1,0 +1,158 @@
+import QRCode from "qrcode";
+import { connectFirebase } from "./firebase.js";
+import {
+  createRoomService,
+  MAX_NICKNAME_LENGTH,
+  RoomError,
+} from "./rooms.js";
+import "./styles.css";
+
+const app = document.querySelector("#app");
+
+function messageFor(error) {
+  return error instanceof RoomError
+    ? error.message
+    : "目前無法連線，請稍後再試。";
+}
+
+function roomUrl(roomId) {
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set("room", roomId);
+  return url.href;
+}
+
+function showHome(service) {
+  app.innerHTML = `
+    <h1>同樂賓果</h1>
+    <button type="button">建立房間</button>
+    <p role="status" class="feedback"></p>
+  `;
+
+  const button = app.querySelector("button");
+  const status = app.querySelector("[role='status']");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    status.textContent = "正在建立房間…";
+    try {
+      const room = await service.createRoom();
+      history.replaceState(null, "", roomUrl(room.id));
+      showRoom(service, room);
+    } catch (error) {
+      status.textContent = messageFor(error);
+      button.disabled = false;
+    }
+  });
+}
+
+function showJoin(service, room) {
+  app.innerHTML = `
+    <h1>加入賓果房間</h1>
+    <form>
+      <label for="nickname">暱稱</label>
+      <input id="nickname" name="nickname" required autocomplete="nickname">
+      <button type="submit">加入房間</button>
+      <p role="status" class="feedback"></p>
+    </form>
+  `;
+
+  const form = app.querySelector("form");
+  const input = form.querySelector("input");
+  const button = form.querySelector("button");
+  const status = form.querySelector("[role='status']");
+  input.maxLength = MAX_NICKNAME_LENGTH;
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    status.textContent = "正在加入…";
+    try {
+      showRoom(service, await service.joinRoom(room.id, input.value));
+    } catch (error) {
+      status.textContent = messageFor(error);
+      button.disabled = false;
+    }
+  });
+}
+
+function showRoom(service, room) {
+  app.innerHTML = `
+    <header>
+      <h1>同樂賓果</h1>
+      <p class="room-role"></p>
+    </header>
+    <section class="share" hidden aria-label="邀請玩家">
+      <h2>掃碼加入</h2>
+      <img width="240" height="240" alt="加入房間的 QR Code" hidden>
+      <a>房間加入網址</a>
+    </section>
+    <section>
+      <h2 id="roster-heading">入房名單</h2>
+      <p class="roster-empty">等候玩家加入。</p>
+      <ul aria-labelledby="roster-heading"></ul>
+      <p role="status" class="feedback"></p>
+    </section>
+  `;
+
+  app.querySelector(".room-role").textContent = room.isHost
+    ? "房主"
+    : room.membership.nickname;
+
+  if (room.isHost) {
+    const share = app.querySelector(".share");
+    const link = share.querySelector("a");
+    const image = share.querySelector("img");
+    link.href = roomUrl(room.id);
+    share.hidden = false;
+
+    QRCode.toDataURL(link.href, {
+      width: 240,
+      errorCorrectionLevel: "M",
+    }).then((source) => {
+      image.src = source;
+      image.hidden = false;
+    }).catch(() => {
+      app.querySelector("[role='status']").textContent =
+        "無法顯示 QR Code。可以使用房間加入網址。";
+    });
+  }
+
+  const roster = app.querySelector("ul");
+  const emptyRoster = app.querySelector(".roster-empty");
+  service.watchMembers(
+    room.id,
+    (members) => {
+      emptyRoster.hidden = members.length > 0;
+      roster.replaceChildren(...members.map(({ nickname }) => {
+        const item = document.createElement("li");
+        item.textContent = nickname;
+        return item;
+      }));
+    },
+    (error) => {
+      app.querySelector("[role='status']").textContent = messageFor(error);
+    },
+  );
+}
+
+async function openApp() {
+  const { database, user } = await connectFirebase();
+  const service = createRoomService(database, user.uid);
+  const roomId = new URLSearchParams(location.search).get("room");
+
+  if (roomId === null) {
+    showHome(service);
+    return;
+  }
+
+  const room = await service.findRoom(roomId);
+  if (room.isHost || room.membership) {
+    showRoom(service, room);
+  } else {
+    showJoin(service, room);
+  }
+}
+
+openApp().catch((error) => {
+  const status = app.querySelector("[role='status']");
+  status.textContent = messageFor(error);
+});

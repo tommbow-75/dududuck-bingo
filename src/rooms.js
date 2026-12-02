@@ -1,0 +1,97 @@
+import {
+  child,
+  get,
+  onValue,
+  push,
+  ref,
+  serverTimestamp,
+  set,
+  update,
+} from "firebase/database";
+
+export const MAX_NICKNAME_LENGTH = 32;
+const roomIdPattern = /^[A-Za-z0-9_-]{20}$/;
+const invalidKey = /[.#$\[\]/\x00-\x1F\x7F]/u;
+
+export class RoomError extends Error {}
+
+export function createRoomService(database, uid) {
+  const roomsRef = ref(database, "rooms");
+
+  function roomRef(roomId) {
+    if (!roomIdPattern.test(roomId)) {
+      throw new RoomError("房間已關閉");
+    }
+    return child(roomsRef, roomId);
+  }
+
+  async function findRoom(roomId) {
+    const target = roomRef(roomId);
+    const [host, membership] = await Promise.all([
+      get(child(target, "hostUid")),
+      get(child(target, `members/${uid}`)),
+    ]);
+
+    if (!host.exists()) {
+      throw new RoomError("房間已關閉");
+    }
+
+    return {
+      id: roomId,
+      isHost: host.val() === uid,
+      membership: membership.val(),
+    };
+  }
+
+  async function createRoom() {
+    const target = push(roomsRef);
+    await set(target, { hostUid: uid, createdAt: serverTimestamp() });
+    return { id: target.key, isHost: true, membership: null };
+  }
+
+  async function joinRoom(roomId, rawNickname) {
+    const nickname = rawNickname.normalize("NFC").trim();
+    if (nickname.length === 0) {
+      throw new RoomError("請輸入暱稱。");
+    }
+    if (nickname.length > MAX_NICKNAME_LENGTH || invalidKey.test(nickname)) {
+      throw new RoomError("請使用 32 字以內的暱稱，避免使用 . # $ [ ] /。");
+    }
+
+    const target = roomRef(roomId);
+    try {
+      await update(target, {
+        [`members/${uid}`]: { nickname, joinedAt: serverTimestamp() },
+        [`nicknameClaims/${nickname}`]: uid,
+      });
+    } catch (error) {
+      if (String(error.code).toLowerCase() !== "permission_denied") {
+        throw error;
+      }
+
+      // An overlapping request from this browser may already have joined.
+      const room = await findRoom(roomId);
+      if (room.membership) {
+        return room;
+      }
+      throw new RoomError("這個暱稱已有人使用，請換一個。");
+    }
+    return { id: roomId, isHost: false, membership: { nickname } };
+  }
+
+  function watchMembers(roomId, onMembers, onError) {
+    return onValue(
+      child(roomRef(roomId), "members"),
+      (snapshot) => {
+        const members = Object.entries(snapshot.val() ?? {}).map(
+          ([memberUid, member]) => ({ uid: memberUid, ...member }),
+        );
+        members.sort((left, right) => left.joinedAt - right.joinedAt);
+        onMembers(members);
+      },
+      onError,
+    );
+  }
+
+  return { createRoom, findRoom, joinRoom, watchMembers };
+}

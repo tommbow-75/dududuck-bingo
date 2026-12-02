@@ -1,0 +1,45 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$roomId": {
+        ".write": "auth != null && !data.exists() && newData.child('hostUid').val() === auth.uid && !newData.child('members').exists() && !newData.child('nicknameClaims').exists()",
+        ".validate": "newData.hasChildren(['hostUid', 'createdAt'])",
+        "hostUid": {
+          ".read": "auth != null",
+          ".validate": "newData.isString()"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber() && newData.val() <= now"
+        },
+        "members": {
+          ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.child(auth.uid).exists())",
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.exists() && data.parent().parent().child('hostUid').exists()",
+            ".validate": "newData.hasChildren(['nickname', 'joinedAt']) && newData.parent().parent().child('nicknameClaims').child(newData.child('nickname').val()).val() === $uid",
+            "nickname": {
+              ".validate": "newData.isString() && newData.val().matches(/^.{1,32}$/)"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber() && newData.val() <= now"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "nicknameClaims": {
+          "$nickname": {
+            ".write": "auth != null && !data.exists() && newData.val() === auth.uid && data.parent().parent().child('hostUid').exists()",
+            ".validate": "newData.parent().parent().child('members').child(newData.val()).child('nickname').val() === $nickname"
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}
