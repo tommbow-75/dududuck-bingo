@@ -13,6 +13,13 @@
         "createdAt": {
           ".validate": "newData.isNumber() && newData.val() <= now"
         },
+        "hostConnections": {
+          ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
+          "$connection": {
+            ".write": "auth != null && data.parent().parent().child('hostUid').val() === auth.uid",
+            ".validate": "newData.val() === true"
+          }
+        },
         "setup": {
           ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
           ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid && newData.exists() && (!data.exists() || data.child('phase').val() === 'draft' || (data.child('phase').val() === 'arranging' && ((newData.child('phase').val() === 'arranging' && newData.child('boardSize').val() !== data.child('boardSize').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) + 1 && !newData.parent().child('boards').exists() && newData.child('hostParticipates').val() === data.child('hostParticipates').val() && newData.child('callMode').val() === data.child('callMode').val()) || (newData.child('phase').val() === 'arranging' && newData.child('boardSize').val() === data.child('boardSize').val() && newData.child('winningLines').val() === data.child('winningLines').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) && newData.child('hostParticipates').isBoolean() && (newData.child('hostParticipates').val() !== data.child('hostParticipates').val() || newData.child('callMode').val() !== data.child('callMode').val())) || (newData.child('phase').val() === 'playing' && newData.child('boardSize').val() === data.child('boardSize').val() && newData.child('winningLines').val() === data.child('winningLines').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) && newData.child('hostParticipates').val() === data.child('hostParticipates').val() && newData.child('callMode').val() === data.child('callMode').val()))))",

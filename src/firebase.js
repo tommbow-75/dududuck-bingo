@@ -8,6 +8,45 @@ import { connectDatabaseEmulator, getDatabase } from "firebase/database";
 
 const demoProjectId = "demo-dududuck-bingo";
 
+function onlineRoomWriter(config, user, useEmulator) {
+  const configuredUrl = new URL(config.databaseURL);
+  const origin = useEmulator ? "http://127.0.0.1:9000" : configuredUrl.origin;
+  const namespace = configuredUrl.hostname.split(".")[0];
+
+  return async (roomId, changes, checkConnection) => {
+    const token = await user.getIdToken();
+    checkConnection();
+    const url = new URL(`/rooms/${roomId}.json`, origin);
+    url.searchParams.set("auth", token);
+    if (useEmulator) url.searchParams.set("ns", namespace);
+
+    // Fetch sends the operation once and leaves no write in the SDK's offline queue.
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    window.addEventListener("offline", abort, { once: true });
+    let response;
+    try {
+      response = await fetch(url, {
+        method: "PATCH",
+        body: JSON.stringify(changes),
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal: controller.signal,
+      });
+    } catch {
+      throw new Error("無法確認房間最新進度。");
+    } finally {
+      window.removeEventListener("offline", abort);
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw Object.assign(new Error("無法變更房間的遊戲進度。"), { code: "permission_denied" });
+    }
+    if (!response.ok) throw new Error("無法確認房間最新進度。");
+  };
+}
+
 async function loadHostingConfig() {
   const response = await fetch("/__/firebase/init.json");
   if (!response.ok) {
@@ -40,5 +79,5 @@ export async function connectFirebase() {
   await auth.authStateReady();
   const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
 
-  return { database, user };
+  return { database, user, writeOnline: onlineRoomWriter(config, user, useEmulator) };
 }
