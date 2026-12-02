@@ -1,0 +1,116 @@
+export function filledCells(config, board) {
+  if (board?.revision !== (config.boardRevision ?? 0)) return 0;
+  return Object.values(board.cells ?? {}).filter((answer) => typeof answer === "string").length;
+}
+
+export function showPlayerBoard(panel, service, room, messageFor) {
+  panel.innerHTML = `
+    <h2>我的棋盤</h2>
+    <p class="board-progress"></p>
+    <div class="board-grid"></div>
+    <div class="board-choice" hidden>
+      <label for="board-answer">選擇答案</label>
+      <select id="board-answer"></select>
+    </div>
+    <p role="status" class="feedback"></p>
+  `;
+
+  const progress = panel.querySelector(".board-progress");
+  const grid = panel.querySelector(".board-grid");
+  const choice = panel.querySelector(".board-choice");
+  const answerSelect = choice.querySelector("select");
+  const feedback = panel.querySelector("[role='status']");
+  let config;
+  let answers;
+  let board;
+  let cellButtons = [];
+  let selectedCell = null;
+  let saving = false;
+
+  function cellsForRevision() {
+    return board?.revision === (config.boardRevision ?? 0) ? board.cells ?? {} : {};
+  }
+
+  function render() {
+    panel.hidden = config?.phase !== "arranging" || !answers || board === undefined;
+    if (panel.hidden) return;
+
+    const cellCount = config.boardSize ** 2;
+    if (cellButtons.length !== cellCount) {
+      grid.style.setProperty("--board-size", config.boardSize);
+      cellButtons = Array.from({ length: cellCount }, (_, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.addEventListener("click", () => {
+          selectedCell = index;
+          feedback.textContent = "";
+          render();
+          answerSelect.focus();
+        });
+        return button;
+      });
+      grid.replaceChildren(...cellButtons);
+    }
+
+    const cells = cellsForRevision();
+    progress.textContent = `已填 ${filledCells(config, board)} / ${cellCount} 格`;
+    for (const [index, button] of cellButtons.entries()) {
+      const answer = answers[cells[index]];
+      button.textContent = answer ?? String(index + 1);
+      button.setAttribute("aria-label", `第 ${index + 1} 格：${answer ?? "空白"}`);
+      button.setAttribute("aria-pressed", String(index === selectedCell));
+      button.disabled = saving;
+    }
+
+    choice.hidden = selectedCell === null;
+    if (choice.hidden) return;
+
+    const currentAnswer = cells[selectedCell] ?? "";
+    const usedAnswers = new Set(Object.values(cells));
+    const options = answers.map((answer, index) => {
+      const value = String(index);
+      const option = new Option(answer, value);
+      option.disabled = usedAnswers.has(value) && value !== currentAnswer;
+      return option;
+    });
+
+    answerSelect.replaceChildren(new Option("清除這格", ""), ...options);
+    answerSelect.value = currentAnswer;
+    answerSelect.disabled = saving;
+  }
+
+  answerSelect.addEventListener("change", async () => {
+    const cells = { ...cellsForRevision() };
+    const answer = answerSelect.value;
+    if (answer === "") delete cells[selectedCell];
+    else cells[selectedCell] = answer;
+
+    saving = true;
+    feedback.textContent = "";
+    render();
+    try {
+      await service.saveBoard(room.id, config.boardRevision ?? 0, cells);
+    } catch (error) {
+      feedback.textContent = messageFor(error);
+    } finally {
+      saving = false;
+      render();
+    }
+  });
+
+  service.watchOwnBoard(room.id, (value) => {
+    board = value;
+    render();
+  }, (error) => {
+    feedback.textContent = messageFor(error);
+  });
+
+  return (nextConfig, nextAnswers) => {
+    if ((config?.boardRevision ?? 0) !== (nextConfig?.boardRevision ?? 0)) {
+      selectedCell = null;
+    }
+    config = nextConfig;
+    answers = nextAnswers;
+    render();
+  };
+}

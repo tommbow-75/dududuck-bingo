@@ -28,7 +28,7 @@ function readSettings(form) {
   return { boardSize, winningLines, answers };
 }
 
-export function showGameSetup(panel, service, room, messageFor) {
+export function showGameSetup(panel, service, room, messageFor, onSettings) {
   panel.innerHTML = `
     <h2>遊戲設定</h2>
     <p class="setup-size" hidden></p>
@@ -53,6 +53,15 @@ export function showGameSetup(panel, service, room, messageFor) {
         <button name="phase" value="arranging" type="submit">開放填格</button>
       </div>
     </form>
+    <button class="setup-resize" type="button" hidden>更換棋盤尺寸</button>
+    <dialog aria-labelledby="resize-heading">
+      <h3 id="resize-heading">清空所有棋盤？</h3>
+      <p class="resize-description"></p>
+      <form method="dialog" class="setup-actions">
+        <button value="cancel">取消</button>
+        <button value="confirm">確認更換</button>
+      </form>
+    </dialog>
     <p role="status" class="feedback"></p>
   `;
 
@@ -63,11 +72,15 @@ export function showGameSetup(panel, service, room, messageFor) {
   const wait = panel.querySelector(".setup-wait");
   const answerPanel = panel.querySelector(".setup-answers");
   const answerList = answerPanel.querySelector("ul");
+  const resizeButton = panel.querySelector(".setup-resize");
+  const resizeDialog = panel.querySelector("dialog");
+  const resizeDescription = panel.querySelector(".resize-description");
 
   let config;
   let answers;
   let answersWatched = false;
   let initialized = false;
+  let pendingResize;
 
   function updateLimits() {
     const boardSize = Number(form.elements.boardSize.value);
@@ -87,6 +100,7 @@ export function showGameSetup(panel, service, room, messageFor) {
     answerPanel.hidden = !open || answers === undefined;
     wait.hidden = room.isHost || open;
     form.hidden = !room.isHost || open || answers === undefined;
+    resizeButton.hidden = !room.isHost || !open || answers === undefined;
 
     if (!initialized && !form.hidden) {
       form.elements.boardSize.value = config?.boardSize ?? 4;
@@ -95,6 +109,7 @@ export function showGameSetup(panel, service, room, messageFor) {
       updateLimits();
       initialized = true;
     }
+    onSettings(config, answers);
   }
 
   function onError(error) {
@@ -124,6 +139,40 @@ export function showGameSetup(panel, service, room, messageFor) {
   }, onError);
 
   form.elements.boardSize.addEventListener("change", updateLimits);
+  resizeButton.addEventListener("click", () => {
+    const boardSize = config.boardSize === 4 ? 5 : 4;
+    const { minAnswers, maxLines } = boardSizes[boardSize];
+    if (answers.length < minAnswers) {
+      status.textContent = `更換為 ${boardSize}×${boardSize} 至少需要 ${minAnswers} 個不同答案。`;
+      return;
+    }
+    const winningLines = Math.min(config.winningLines, maxLines);
+    pendingResize = { from: config, boardSize, winningLines };
+    let description = `更換為 ${boardSize}×${boardSize} 會清空所有玩家的棋盤。`;
+    if (winningLines !== config.winningLines) {
+      description += `勝利門檻將調整為 ${winningLines} 條。`;
+    }
+    resizeDescription.textContent = description;
+    resizeDialog.returnValue = "";
+    resizeDialog.showModal();
+  });
+
+  resizeDialog.addEventListener("close", async () => {
+    const request = pendingResize;
+    pendingResize = undefined;
+    if (!request || resizeDialog.returnValue !== "confirm") return;
+
+    resizeButton.disabled = true;
+    try {
+      await service.resizeBoard(room.id, request.from, request.boardSize, request.winningLines);
+      status.textContent = "已更換棋盤尺寸，請玩家重新填格。";
+    } catch (error) {
+      onError(error);
+    } finally {
+      resizeButton.disabled = false;
+    }
+  });
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const phase = event.submitter?.value ?? "draft";

@@ -91,6 +91,44 @@ textarea {
   gap: 0.5rem;
 }
 
+.setup-resize {
+  margin-top: 1rem;
+}
+
+dialog {
+  width: min(90vw, 26rem);
+  padding: 1.25rem;
+  border: 1px solid #8bad9c;
+  border-radius: 1rem;
+  color: inherit;
+  background: #203b30;
+}
+
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--board-size, 4), minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.board-grid button {
+  min-height: 3rem;
+  padding: 0.35rem;
+  border: 1px solid #8bad9c;
+  overflow-wrap: anywhere;
+  color: inherit;
+  background: #182922;
+}
+
+.board-grid button[aria-pressed="true"] {
+  border-color: #f6cf66;
+  color: #182922;
+  background: #f6cf66;
+}
+
+.board-choice {
+  margin-top: 1rem;
+}
+
 a {
   color: #f9d77e;
   display: inline-flex;

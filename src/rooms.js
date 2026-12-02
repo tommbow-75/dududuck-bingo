@@ -95,9 +95,45 @@ export function createRoomService(database, uid) {
 
   function saveSetup(roomId, { boardSize, winningLines, answers }, phase) {
     return update(roomRef(roomId), {
-      setup: { boardSize, winningLines, phase },
+      setup: { boardSize, winningLines, phase, boardRevision: 0 },
       answers,
     });
+  }
+
+  function resizeBoard(roomId, config, boardSize, winningLines) {
+    return update(roomRef(roomId), {
+      setup: {
+        ...config,
+        boardSize,
+        winningLines,
+        boardRevision: (config.boardRevision ?? 0) + 1,
+      },
+      boards: null,
+    });
+  }
+
+  function saveBoard(roomId, revision, cells) {
+    const filled = Object.entries(cells).filter(([, answer]) => typeof answer === "string");
+    const answerCells = Object.fromEntries(
+      filled.map(([cell, answer]) => [answer, cell]),
+    );
+    return set(child(roomRef(roomId), `boards/${uid}`), {
+      revision,
+      cells: Object.fromEntries(filled),
+      answerCells,
+    });
+  }
+
+  function watchOwnBoard(roomId, onBoard, onError) {
+    return onValue(child(roomRef(roomId), `boards/${uid}`), (snapshot) => {
+      onBoard(snapshot.val());
+    }, onError);
+  }
+
+  function watchBoards(roomId, onBoards, onError) {
+    return onValue(child(roomRef(roomId), "boards"), (snapshot) => {
+      onBoards(snapshot.val() ?? {});
+    }, onError);
   }
 
   function watchSetup(roomId, onSetup, onError) {
@@ -116,5 +152,8 @@ export function createRoomService(database, uid) {
     }, onError);
   }
 
-  return { createRoom, findRoom, joinRoom, watchMembers, saveSetup, watchSetup, watchAnswers };
+  return {
+    createRoom, findRoom, joinRoom, watchMembers, saveSetup, watchSetup, watchAnswers,
+    resizeBoard, saveBoard, watchOwnBoard, watchBoards,
+  };
 }

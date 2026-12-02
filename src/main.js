@@ -1,6 +1,7 @@
 import QRCode from "qrcode";
 import { connectFirebase } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
+import { filledCells, showPlayerBoard } from "./player-board.js";
 import {
   createRoomService,
   MAX_NICKNAME_LENGTH,
@@ -92,6 +93,7 @@ function showRoom(service, room) {
       <ul aria-labelledby="roster-heading"></ul>
       <p role="status" class="feedback"></p>
     </section>
+    <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
   `;
 
@@ -120,21 +122,47 @@ function showRoom(service, room) {
 
   const roster = app.querySelector(".roster ul");
   const emptyRoster = app.querySelector(".roster-empty");
-  service.watchMembers(
-    room.id,
-    (members) => {
-      emptyRoster.hidden = members.length > 0;
-      roster.replaceChildren(...members.map(({ nickname }) => {
-        const item = document.createElement("li");
-        item.textContent = nickname;
-        return item;
-      }));
-    },
-    (error) => {
-      app.querySelector("[role='status']").textContent = messageFor(error);
-    },
-  );
-  showGameSetup(app.querySelector(".game-setup"), service, room, messageFor);
+  const rosterStatus = app.querySelector(".roster [role='status']");
+  const playerBoard = room.isHost ? null
+    : showPlayerBoard(app.querySelector(".player-board"), service, room, messageFor);
+  let members = [];
+  let boards = {};
+  let settings;
+
+  function renderRoster() {
+    emptyRoster.hidden = members.length > 0;
+    roster.replaceChildren(...members.map(({ uid, nickname }) => {
+      const item = document.createElement("li");
+      item.textContent = nickname;
+      if (room.isHost && settings?.phase === "arranging") {
+        const complete = filledCells(settings, boards[uid]) === settings.boardSize ** 2;
+        item.textContent += complete ? " 已填滿" : " 尚未填滿";
+      }
+      return item;
+    }));
+  }
+
+  function showRosterError(error) {
+    rosterStatus.textContent = messageFor(error);
+  }
+
+  service.watchMembers(room.id, (value) => {
+    members = value;
+    renderRoster();
+  }, showRosterError);
+
+  if (room.isHost) {
+    service.watchBoards(room.id, (value) => {
+      boards = value;
+      renderRoster();
+    }, showRosterError);
+  }
+
+  showGameSetup(app.querySelector(".game-setup"), service, room, messageFor, (config, answers) => {
+    settings = config;
+    renderRoster();
+    playerBoard?.(config, answers);
+  });
 }
 
 async function openApp() {
