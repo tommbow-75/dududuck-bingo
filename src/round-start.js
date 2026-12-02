@@ -3,6 +3,9 @@ import { hasCompleteBoard } from "./player-board.js";
 export function showRoundStart(panel, service, room, messageFor) {
   panel.innerHTML = `
     <h2>準備開局</h2>
+    <label class="host-participation">
+      <input type="checkbox">房主也參賽
+    </label>
     <p class="round-readiness"></p>
     <button class="round-start-button" type="button">開始遊戲</button>
     <dialog aria-labelledby="round-incomplete-title">
@@ -17,6 +20,7 @@ export function showRoundStart(panel, service, room, messageFor) {
   `;
 
   const readiness = panel.querySelector(".round-readiness");
+  const participation = panel.querySelector(".host-participation input");
   const button = panel.querySelector(".round-start-button");
   const dialog = panel.querySelector("dialog");
   const incomplete = panel.querySelector(".round-incomplete");
@@ -25,10 +29,13 @@ export function showRoundStart(panel, service, room, messageFor) {
   let ready = [];
   let waiting = 0;
   let starting = false;
+  let changingParticipation = false;
 
   function render() {
     panel.hidden = config?.phase !== "arranging";
-    button.disabled = starting || ready.length === 0;
+    button.disabled = starting || changingParticipation || ready.length === 0;
+    participation.disabled = starting || changingParticipation;
+    if (!changingParticipation) participation.checked = config?.hostParticipates === true;
     const waitingMessage = waiting > 0
       ? `尚有 ${waiting} 人未填滿。`
       : "所有玩家都已填滿棋盤。";
@@ -68,6 +75,21 @@ export function showRoundStart(panel, service, room, messageFor) {
 
   dialog.addEventListener("close", () => {
     if (dialog.returnValue === "start") void begin();
+  });
+
+  participation.addEventListener("change", async () => {
+    if (config?.phase !== "arranging") return;
+    changingParticipation = true;
+    status.textContent = "";
+    render();
+    try {
+      await service.setHostParticipation(room.id, config.boardRevision ?? 0, participation.checked);
+    } catch (error) {
+      status.textContent = messageFor(error);
+    } finally {
+      changingParticipation = false;
+      render();
+    }
   });
 
   return (nextConfig, members, boards) => {

@@ -16,6 +16,13 @@ const invalidKey = /[.#$\[\]/\x00-\x1F\x7F]/u;
 
 export class RoomError extends Error {}
 
+export function eligibleRoomPlayers(room, config, members) {
+  const guests = members.filter(({ uid }) => uid !== room.hostUid);
+  if (!config?.hostParticipates) return guests;
+  const nickname = guests.some((guest) => guest.nickname === "房主") ? "房主（主持）" : "房主";
+  return [{ uid: room.hostUid, nickname, joinedAt: 0 }, ...guests];
+}
+
 export function createRoomService(database, uid) {
   const roomsRef = ref(database, "rooms");
 
@@ -39,6 +46,7 @@ export function createRoomService(database, uid) {
 
     return {
       id: roomId,
+      hostUid: host.val(),
       isHost: host.val() === uid,
       membership: membership.val(),
     };
@@ -47,13 +55,16 @@ export function createRoomService(database, uid) {
   async function createRoom() {
     const target = push(roomsRef);
     await set(target, { hostUid: uid, createdAt: serverTimestamp() });
-    return { id: target.key, isHost: true, membership: null };
+    return { id: target.key, hostUid: uid, isHost: true, membership: null };
   }
 
   async function joinRoom(roomId, rawNickname) {
     const nickname = rawNickname.normalize("NFC").trim();
     if (nickname.length === 0) {
       throw new RoomError("請輸入暱稱。");
+    }
+    if (nickname === "房主") {
+      throw new RoomError("這個暱稱已有人使用，請換一個。");
     }
     if (nickname.length > MAX_NICKNAME_LENGTH || invalidKey.test(nickname)) {
       throw new RoomError("請使用 32 字以內的暱稱，避免使用 . # $ [ ] /。");
@@ -77,7 +88,7 @@ export function createRoomService(database, uid) {
       }
       throw new RoomError("這個暱稱已有人使用，請換一個。");
     }
-    return { id: roomId, isHost: false, membership: { nickname } };
+    return findRoom(roomId);
   }
 
   function watchMembers(roomId, onMembers, onError) {
@@ -96,7 +107,7 @@ export function createRoomService(database, uid) {
 
   function saveSetup(roomId, { boardSize, winningLines, answers }, phase) {
     return update(roomRef(roomId), {
-      setup: { boardSize, winningLines, phase, boardRevision: 0 },
+      setup: { boardSize, winningLines, phase, boardRevision: 0, hostParticipates: false },
       answers,
     });
   }
@@ -137,6 +148,41 @@ export function createRoomService(database, uid) {
     }, onError);
   }
 
+  async function setHostParticipation(roomId, revision, hostParticipates) {
+    const result = await runTransaction(child(roomRef(roomId), "setup"), (config) => {
+      if (config?.phase !== "arranging" || (config.boardRevision ?? 0) !== revision) {
+        return;
+      }
+      return { ...config, hostParticipates };
+    }, { applyLocally: false });
+    if (!result.committed) throw new RoomError("遊戲設定已變更，請重新確認參賽設定。");
+  }
+
+  async function publishCall(roomId, revision, answerId, sequence) {
+    try {
+      await update(roomRef(roomId), {
+        [`calls/${answerId}`]: sequence,
+        lastCall: { answerId, sequence, revision },
+      });
+    } catch (error) {
+      if (String(error.code).toLowerCase() === "permission_denied") {
+        throw new RoomError("叫號紀錄已變更，請確認後再叫號。");
+      }
+      throw error;
+    }
+  }
+
+  function watchCalls(roomId, onCalls, onError) {
+    return onValue(child(roomRef(roomId), "calls"), (snapshot) => {
+      const calls = [];
+      snapshot.forEach((call) => {
+        calls.push({ answerId: call.key, sequence: call.val() });
+      });
+      calls.sort((left, right) => left.sequence - right.sequence);
+      onCalls(calls);
+    }, onError);
+  }
+
   async function startRound(roomId, revision, startingPlayerUid) {
     const changed = "棋盤完成狀況或遊戲設定已變更，請重新確認後再開局。";
     try {
@@ -174,6 +220,6 @@ export function createRoomService(database, uid) {
   return {
     createRoom, findRoom, joinRoom, watchMembers, saveSetup, watchSetup, watchAnswers,
     resizeBoard, saveBoard, watchOwnBoard, watchBoards,
-    startRound,
+    startRound, setHostParticipation, publishCall, watchCalls,
   };
 }

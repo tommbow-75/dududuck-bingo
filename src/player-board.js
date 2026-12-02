@@ -27,6 +27,7 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
   let config;
   let answers;
   let board;
+  let calledAnswers = new Set();
   let cellButtons = [];
   let selectedCell = null;
   let saving = false;
@@ -37,9 +38,10 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
 
   function render() {
     const locked = config?.phase === "playing";
-    const participates = locked && board !== undefined && hasCompleteBoard(config, board);
-    onRole(locked && board !== undefined ? participates : null);
-    panel.hidden = (config?.phase !== "arranging" && !participates)
+    const eligible = !room.isHost || config?.hostParticipates === true;
+    const participates = locked && eligible && board !== undefined && hasCompleteBoard(config, board);
+    onRole(locked && eligible && board !== undefined ? participates : null);
+    panel.hidden = !eligible || (config?.phase !== "arranging" && !participates)
       || !answers || board === undefined;
     if (panel.hidden) return;
 
@@ -66,9 +68,14 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
       : `已填 ${filledCells(config, board)} / ${cellCount} 格`;
     for (const [index, button] of cellButtons.entries()) {
       const answer = answers[cells[index]];
-      button.textContent = answer ?? String(index + 1);
-      button.setAttribute("aria-label", `第 ${index + 1} 格：${answer ?? "空白"}`);
-      button.setAttribute("aria-pressed", String(index === selectedCell));
+      const marked = locked && calledAnswers.has(cells[index]);
+      button.textContent = marked ? `${answer} ✓` : answer ?? String(index + 1);
+      button.classList.toggle("is-called", marked);
+      button.setAttribute(
+        "aria-label",
+        `第 ${index + 1} 格：${answer ?? "空白"}${marked ? "（已標記）" : ""}`,
+      );
+      button.setAttribute("aria-pressed", String(!locked && index === selectedCell));
       button.disabled = saving || locked;
     }
 
@@ -116,12 +123,13 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
     feedback.textContent = messageFor(error);
   });
 
-  return (nextConfig, nextAnswers) => {
+  return (nextConfig, nextAnswers, calls) => {
     if ((config?.boardRevision ?? 0) !== (nextConfig?.boardRevision ?? 0)) {
       selectedCell = null;
     }
     config = nextConfig;
     answers = nextAnswers;
+    calledAnswers = new Set(calls.map(({ answerId }) => answerId));
     render();
   };
 }

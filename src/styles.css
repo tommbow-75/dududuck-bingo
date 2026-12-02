@@ -119,10 +119,33 @@ dialog {
   background: #182922;
 }
 
-.board-grid button[aria-pressed="true"] {
+.board-grid button[aria-pressed="true"],
+.board-grid button.is-called {
   border-color: #f6cf66;
   color: #182922;
   background: #f6cf66;
+}
+
+.host-participation {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.host-participation input {
+  min-height: auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+}
+
+.round-calls details {
+  margin-top: 1rem;
+}
+
+.latest-call {
+  font-size: 1.5rem;
+  font-weight: 700;
 }
 
 .board-choice {

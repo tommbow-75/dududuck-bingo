@@ -2,9 +2,11 @@ import QRCode from "qrcode";
 import { connectFirebase } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
 import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
+import { showRoundCalls } from "./round-calls.js";
 import { showRoundStart } from "./round-start.js";
 import {
   createRoomService,
+  eligibleRoomPlayers,
   MAX_NICKNAME_LENGTH,
   RoomError,
 } from "./rooms.js";
@@ -98,6 +100,7 @@ function showRoom(service, room) {
     <section class="round-status" aria-label="遊戲進度" hidden>
       <h2>遊戲進行中</h2>
       <p class="round-role" aria-live="polite"></p>
+      <div class="round-calls" hidden></div>
     </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
@@ -134,19 +137,25 @@ function showRoom(service, room) {
   const roundStart = room.isHost
     ? showRoundStart(app.querySelector(".round-start"), service, room, messageFor)
     : null;
-  const playerBoard = room.isHost ? null
-    : showPlayerBoard(app.querySelector(".player-board"), service, room, messageFor, (participates) => {
-        roundRole.textContent = participates === null
-          ? ""
-          : participates ? "你正在參賽。" : "你正在旁觀本局。";
-      });
+  const playerBoard = showPlayerBoard(app.querySelector(".player-board"), service, room, messageFor, (participates) => {
+    roundRole.textContent = participates === null || (room.isHost && !participates)
+      ? ""
+      : participates ? "你正在參賽。" : "你正在旁觀本局。";
+  });
   let members = [];
   let boards = {};
   let settings;
+  let answers;
+  let calls = [];
+  const roundCalls = showRoundCalls(roundStatus.querySelector(".round-calls"), service, room, messageFor, (value) => {
+    calls = value;
+    playerBoard(settings, answers, calls);
+  });
 
   function renderRoster() {
-    emptyRoster.hidden = members.length > 0;
-    roster.replaceChildren(...members.map(({ uid, nickname }) => {
+    const players = eligibleRoomPlayers(room, settings, members);
+    emptyRoster.hidden = players.length > 0;
+    roster.replaceChildren(...players.map(({ uid, nickname }) => {
       const item = document.createElement("li");
       item.textContent = nickname;
       if (room.isHost && settings?.phase === "arranging") {
@@ -157,7 +166,7 @@ function showRoom(service, room) {
       }
       return item;
     }));
-    roundStart?.(settings, members, boards);
+    roundStart?.(settings, players, boards);
   }
 
   function showRosterError(error) {
@@ -176,11 +185,13 @@ function showRoom(service, room) {
     }, showRosterError);
   }
 
-  showGameSetup(app.querySelector(".game-setup"), service, room, messageFor, (config, answers) => {
+  showGameSetup(app.querySelector(".game-setup"), service, room, messageFor, (config, nextAnswers) => {
     settings = config;
+    answers = nextAnswers;
     roundStatus.hidden = config?.phase !== "playing";
     renderRoster();
-    playerBoard?.(config, answers);
+    roundCalls(config, answers);
+    playerBoard(config, answers, calls);
   });
 }
 
