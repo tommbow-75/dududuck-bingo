@@ -63,9 +63,10 @@ export function createRoomService(database, uid, writeOnline) {
     };
   }
 
-  async function createRoom() {
+  async function createRoom(initialSettings) {
     const target = push(roomsRef);
-    await set(target, { hostUid: uid, createdAt: serverTimestamp() });
+    const draft = initialSettings ? setupData(initialSettings, "draft") : {};
+    await set(target, { hostUid: uid, createdAt: serverTimestamp(), ...draft });
     return { id: target.key, hostUid: uid, isHost: true, membership: null };
   }
 
@@ -161,8 +162,8 @@ export function createRoomService(database, uid, writeOnline) {
     return session;
   }
 
-  function saveSetup(roomId, { boardSize, winningLines, answers, callMode = "random", placementQuota = 0 }, phase, previous) {
-    return update(roomRef(roomId), {
+  function setupData({ boardSize, winningLines, answers, callMode = "random", placementQuota = 0 }, phase, previous) {
+    return {
       setup: {
         boardSize,
         winningLines,
@@ -173,7 +174,11 @@ export function createRoomService(database, uid, writeOnline) {
         hostParticipates: callMode === "random" && previous?.hostParticipates === true,
       },
       answers,
-    });
+    };
+  }
+
+  function saveSetup(roomId, settings, phase, previous) {
+    return update(roomRef(roomId), setupData(settings, phase, previous));
   }
 
   function prepareNextRound(roomId, { startingPlayerUid, ...config }) {

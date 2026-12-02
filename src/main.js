@@ -2,6 +2,7 @@ import QRCode from "qrcode";
 import { connectFirebase } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
 import { showLineAnnouncements } from "./line-announcements.js";
+import { showLocalTemplates } from "./local-templates.js";
 import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
 import { showRoundCalls } from "./round-calls.js";
 import { showRoundResults } from "./round-results.js";
@@ -31,17 +32,19 @@ function roomUrl(roomId) {
 function showHome(service) {
   app.innerHTML = `
     <h1>同樂賓果</h1>
-    <button type="button">建立房間</button>
+    <button class="create-room" type="button">建立房間</button>
     <p role="status" class="feedback"></p>
+    <section class="local-templates" aria-label="本機模板"></section>
   `;
 
-  const button = app.querySelector("button");
+  const button = app.querySelector(".create-room");
   const status = app.querySelector("[role='status']");
+  const selectedTemplate = showLocalTemplates(app.querySelector(".local-templates"), messageFor);
   button.addEventListener("click", async () => {
     button.disabled = true;
     status.textContent = "正在建立房間…";
     try {
-      const room = await service.createRoom();
+      const room = await service.createRoom(selectedTemplate());
       history.replaceState(null, "", roomUrl(room.id));
       showRoom(service, room);
     } catch (error) {
