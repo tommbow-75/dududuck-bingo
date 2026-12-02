@@ -33,6 +33,7 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
   let answers;
   let calls;
   let finish;
+  let connected = false;
   let publishing = false;
 
   function render() {
@@ -46,10 +47,10 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
     const remaining = uncalledAnswers(answers, calls);
     const manualMode = config.callMode === "manual";
     next.hidden = !room.isHost || manualMode;
-    next.disabled = finish !== null || remaining.length === 0;
+    next.disabled = !connected || finish !== null || remaining.length === 0;
     manual.hidden = !room.isHost || !manualMode;
     finishButton.hidden = !room.isHost || finish !== null;
-    finishButton.disabled = false;
+    finishButton.disabled = !connected;
 
     if (!manual.hidden) {
       const selected = manualAnswer.value;
@@ -58,8 +59,8 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
         ...remaining.map(({ answer, answerId }) => new Option(answer, answerId)),
       );
       if (remaining.some(({ answerId }) => answerId === selected)) manualAnswer.value = selected;
-      manualAnswer.disabled = finish !== null || remaining.length === 0;
-      manualPublish.disabled = finish !== null || manualAnswer.value === "";
+      manualAnswer.disabled = !connected || finish !== null || remaining.length === 0;
+      manualPublish.disabled = !connected || finish !== null || manualAnswer.value === "";
     }
 
     history.replaceChildren(...calls.map(({ answerId }) => {
@@ -85,7 +86,7 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
   }, onError);
 
   async function updateRound(operation) {
-    if (!room.isHost || config?.phase !== "playing" || finish !== null || publishing) return;
+    if (!room.isHost || !connected || config?.phase !== "playing" || finish !== null || publishing) return;
     publishing = true;
     next.disabled = true;
     manualAnswer.disabled = true;
@@ -116,7 +117,7 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
   });
 
   manualAnswer.addEventListener("change", () => {
-    manualPublish.disabled = finish !== null || manualAnswer.value === "";
+    manualPublish.disabled = !connected || finish !== null || manualAnswer.value === "";
   });
 
   manual.addEventListener("submit", (event) => {
@@ -129,10 +130,11 @@ export function showRoundCalls(panel, service, room, messageFor, onCalls) {
     void updateRound(() => service.finishRound(room.id, config.boardRevision, sequence));
   });
 
-  return (nextConfig, nextAnswers, nextFinish) => {
+  return (nextConfig, nextAnswers, nextFinish, nextConnected) => {
     config = nextConfig;
     answers = nextAnswers;
     finish = nextFinish;
+    connected = nextConnected;
     render();
   };
 }
