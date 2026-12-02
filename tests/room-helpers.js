@@ -9,7 +9,7 @@ export async function openRoom(page) {
   return roomLink;
 }
 
-export async function arrangeRoom(page, browser, { boardSize = 4, answerCount = 25, winningLines = 1 } = {}) {
+export async function arrangeRoom(page, browser, { boardSize = 4, answerCount = 25, winningLines = 1, placementQuota = 0 } = {}) {
   const roomLink = await openRoom(page);
   const player = await browser.newPage(devices["Pixel 7"]);
   await player.goto(await roomLink.getAttribute("href"));
@@ -18,6 +18,10 @@ export async function arrangeRoom(page, browser, { boardSize = 4, answerCount = 
 
   await page.getByLabel("棋盤尺寸").selectOption(String(boardSize));
   await page.getByLabel("勝利門檻", { exact: true }).fill(String(winningLines));
+  if (placementQuota > 0) {
+    await page.getByRole("checkbox", { name: "啟用取名次" }).check();
+    await page.getByRole("spinbutton", { name: "取名人數" }).fill(String(placementQuota));
+  }
   await page.getByLabel("答案清單", { exact: true }).fill(
     Array.from({ length: answerCount }, (_, index) => `答案 ${index + 1}`).join("\n"),
   );

@@ -4,7 +4,7 @@ import { createArrangingRoom } from "./firebase-helpers.js";
 
 test("房主選擇參賽後可以排格，隨機叫出所有答案並自動標記", async ({ page, browser }) => {
   test.setTimeout(75_000);
-  const spectator = await arrangeRoom(page, browser, { answerCount: 17 });
+  const spectator = await arrangeRoom(page, browser, { answerCount: 17, placementQuota: 20 });
 
   try {
     const optIn = page.getByRole("checkbox", { name: "房主也參賽" });
@@ -39,13 +39,13 @@ test("房主選擇參賽後可以排格，隨機叫出所有答案並自動標�
     await expect(spectator.getByRole("heading", { name: "遊戲已結束" })).toBeVisible();
     await expect(spectator.getByText(`目前叫號：${published.at(-1)}`)).toBeVisible();
     const finalScore = spectator.getByRole("table", { name: "最終成績" }).locator("tbody tr");
-    await expect(finalScore.getByRole("cell")).toHaveText(["1", "房主", "10", "獲勝"]);
+    await expect(finalScore.getByRole("cell")).toHaveText(["1", "房主", "10", "1", "獲勝"]);
 
     await spectator.reload();
     await spectator.getByText("叫號紀錄", { exact: true }).click();
     await expect(spectator.getByRole("list", { name: "叫號紀錄" }).getByRole("listitem"))
       .toHaveCount(17);
-    await expect(finalScore.getByRole("cell")).toHaveText(["1", "房主", "10", "獲勝"]);
+    await expect(finalScore.getByRole("cell")).toHaveText(["1", "房主", "10", "1", "獲勝"]);
   } finally {
     await spectator.close();
   }
