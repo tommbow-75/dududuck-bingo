@@ -55,6 +55,7 @@ test("並發叫號只能公布一筆，禁止非房主、重複答案及舊棋�
     return request.patch(`${roomUrl}.json`, options(session, {
       [`calls/${answerId}`]: sequence,
       lastCall: { answerId, sequence, revision },
+      lineScore: { sequence, revision, totals: { [player.localId]: 0 }, hasAnnouncement: false },
     }));
   }
 

@@ -105,7 +105,7 @@
         "lastCall": {
           ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
           ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid && data.parent().child('setup/phase').val() === 'playing' && newData.exists()",
-          ".validate": "newData.hasChildren(['answerId', 'sequence', 'revision']) && newData.child('answerId').isString() && newData.child('sequence').isNumber() && newData.child('revision').val() === data.parent().child('setup/boardRevision').val() && newData.child('sequence').val() === (data.child('sequence').exists() ? data.child('sequence').val() : 0) + 1 && data.parent().child('answers').child(newData.child('answerId').val()).exists() && !data.parent().child('calls').child(newData.child('answerId').val()).exists() && newData.parent().child('calls').child(newData.child('answerId').val()).val() === newData.child('sequence').val()",
+          ".validate": "newData.hasChildren(['answerId', 'sequence', 'revision']) && newData.child('answerId').isString() && newData.child('sequence').isNumber() && newData.child('revision').val() === data.parent().child('setup/boardRevision').val() && newData.child('sequence').val() === (data.child('sequence').exists() ? data.child('sequence').val() : 0) + 1 && data.parent().child('answers').child(newData.child('answerId').val()).exists() && !data.parent().child('calls').child(newData.child('answerId').val()).exists() && newData.parent().child('calls').child(newData.child('answerId').val()).val() === newData.child('sequence').val() && newData.parent().child('lineScore/sequence').val() === newData.child('sequence').val() && newData.parent().child('lineScore/revision').val() === newData.child('revision').val() && newData.parent().child('lineScore/hasAnnouncement').val() === newData.parent().child('lineEvents').child(newData.child('answerId').val()).exists()",
           "answerId": {
             ".validate": "newData.isString()"
           },
@@ -117,6 +117,61 @@
           },
           "$other": {
             ".validate": false
+          }
+        },
+        "lineScore": {
+          ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
+          ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid && data.parent().child('setup/phase').val() === 'playing' && newData.exists()",
+          ".validate": "newData.hasChildren(['sequence', 'revision', 'totals', 'hasAnnouncement']) && newData.child('sequence').val() === (data.parent().child('lastCall/sequence').exists() ? data.parent().child('lastCall/sequence').val() : 0) + 1 && newData.child('sequence').val() === newData.parent().child('lastCall/sequence').val() && newData.child('revision').val() === newData.parent().child('lastCall/revision').val() && newData.child('hasAnnouncement').isBoolean() && newData.child('totals').hasChildren()",
+          "sequence": {
+            ".validate": "newData.isNumber()"
+          },
+          "revision": {
+            ".validate": "newData.isNumber()"
+          },
+          "hasAnnouncement": {
+            ".validate": "newData.isBoolean()"
+          },
+          "totals": {
+            "$uid": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= (data.parent().parent().parent().child('setup/boardSize').val() === 4 ? 10 : 12)"
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "lineEvents": {
+          ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
+          "$answer": {
+            ".write": "auth != null && data.parent().parent().child('hostUid').val() === auth.uid && data.parent().parent().child('setup/phase').val() === 'playing' && !data.exists() && newData.exists()",
+            ".validate": "newData.hasChildren(['sequence', 'revision', 'players']) && newData.child('sequence').val() === (data.parent().parent().child('lastCall/sequence').exists() ? data.parent().parent().child('lastCall/sequence').val() : 0) + 1 && newData.child('sequence').val() === newData.parent().parent().child('lastCall/sequence').val() && newData.child('revision').val() === newData.parent().parent().child('lastCall/revision').val() && $answer === newData.parent().parent().child('lastCall/answerId').val() && newData.parent().parent().child('lineScore/hasAnnouncement').val() === true && newData.child('players').hasChildren()",
+            "sequence": {
+              ".validate": "newData.isNumber()"
+            },
+            "revision": {
+              ".validate": "newData.isNumber()"
+            },
+            "players": {
+              "$index": {
+                ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.hasChildren(['uid', 'nickname', 'added'])",
+                "uid": {
+                  ".validate": "newData.isString()"
+                },
+                "nickname": {
+                  ".validate": "newData.isString()"
+                },
+                "added": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 4"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         },
         "$other": {

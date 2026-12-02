@@ -1,6 +1,7 @@
 import QRCode from "qrcode";
 import { connectFirebase } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
+import { showLineAnnouncements } from "./line-announcements.js";
 import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
 import { showRoundCalls } from "./round-calls.js";
 import { showRoundStart } from "./round-start.js";
@@ -100,6 +101,7 @@ function showRoom(service, room) {
     <section class="round-status" aria-label="遊戲進度" hidden>
       <h2>遊戲進行中</h2>
       <p class="round-role" aria-live="polite"></p>
+      <p class="line-marquee" role="status" aria-label="連線廣播" hidden></p>
       <div class="round-calls" hidden></div>
     </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
@@ -147,9 +149,11 @@ function showRoom(service, room) {
   let settings;
   let answers;
   let calls = [];
+  const lineAnnouncements = showLineAnnouncements(roundStatus.querySelector(".line-marquee"), service, room, showRosterError);
   const roundCalls = showRoundCalls(roundStatus.querySelector(".round-calls"), service, room, messageFor, (value) => {
     calls = value;
     playerBoard(settings, answers, calls);
+    lineAnnouncements(settings, calls);
   });
 
   function renderRoster() {
@@ -192,6 +196,7 @@ function showRoom(service, room) {
     renderRoster();
     roundCalls(config, answers);
     playerBoard(config, answers, calls);
+    lineAnnouncements(config, calls);
   });
 }
 

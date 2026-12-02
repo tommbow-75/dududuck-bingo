@@ -9,6 +9,7 @@ import {
   set,
   update,
 } from "firebase/database";
+import { scoreCall } from "./line-scoring.js";
 
 export const MAX_NICKNAME_LENGTH = 32;
 const roomIdPattern = /^[A-Za-z0-9_-]{20}$/;
@@ -21,6 +22,13 @@ export function eligibleRoomPlayers(room, config, members) {
   if (!config?.hostParticipates) return guests;
   const nickname = guests.some((guest) => guest.nickname === "房主") ? "房主（主持）" : "房主";
   return [{ uid: room.hostUid, nickname, joinedAt: 0 }, ...guests];
+}
+
+function orderedMembers(snapshot) {
+  const members = Object.entries(snapshot.val() ?? {}).map(
+    ([memberUid, member]) => ({ uid: memberUid, ...member }),
+  );
+  return members.sort((left, right) => left.joinedAt - right.joinedAt);
 }
 
 export function createRoomService(database, uid) {
@@ -95,11 +103,7 @@ export function createRoomService(database, uid) {
     return onValue(
       child(roomRef(roomId), "members"),
       (snapshot) => {
-        const members = Object.entries(snapshot.val() ?? {}).map(
-          ([memberUid, member]) => ({ uid: memberUid, ...member }),
-        );
-        members.sort((left, right) => left.joinedAt - right.joinedAt);
-        onMembers(members);
+        onMembers(orderedMembers(snapshot));
       },
       onError,
     );
@@ -159,14 +163,35 @@ export function createRoomService(database, uid) {
   }
 
   async function publishCall(roomId, revision, answerId, sequence) {
+    const target = roomRef(roomId);
+    const changed = "叫號紀錄已變更，請確認後再叫號。";
     try {
-      await update(roomRef(roomId), {
+      const [setup, boards, members, calls] = await Promise.all(
+        ["setup", "boards", "members", "calls"].map((path) => get(child(target, path))),
+      );
+      const config = setup.val();
+      const calledAnswers = [];
+      calls.forEach((answer) => { calledAnswers.push(answer.key); });
+      if (config?.phase !== "playing" || config.boardRevision !== revision
+        || calledAnswers.length !== sequence - 1 || calledAnswers.includes(answerId)) {
+        throw new RoomError(changed);
+      }
+
+      const players = eligibleRoomPlayers({ hostUid: uid }, config, orderedMembers(members));
+      const { totals, playersWithNewLines } = scoreCall(config, players, boards.val() ?? {}, calledAnswers, answerId);
+      const hasAnnouncement = playersWithNewLines.length > 0;
+      const writes = {
         [`calls/${answerId}`]: sequence,
         lastCall: { answerId, sequence, revision },
-      });
+        lineScore: { sequence, revision, totals, hasAnnouncement },
+      };
+      if (hasAnnouncement) {
+        writes[`lineEvents/${answerId}`] = { sequence, revision, players: playersWithNewLines };
+      }
+      await update(target, writes);
     } catch (error) {
       if (String(error.code).toLowerCase() === "permission_denied") {
-        throw new RoomError("叫號紀錄已變更，請確認後再叫號。");
+        throw new RoomError(changed);
       }
       throw error;
     }
@@ -180,6 +205,15 @@ export function createRoomService(database, uid) {
       });
       calls.sort((left, right) => left.sequence - right.sequence);
       onCalls(calls);
+    }, onError);
+  }
+
+  function watchLineEvents(roomId, onEvents, onError) {
+    return onValue(child(roomRef(roomId), "lineEvents"), (snapshot) => {
+      const events = [];
+      snapshot.forEach((event) => { events.push({ answerId: event.key, ...event.val() }); });
+      events.sort((left, right) => left.sequence - right.sequence);
+      onEvents(events);
     }, onError);
   }
 
@@ -220,6 +254,6 @@ export function createRoomService(database, uid) {
   return {
     createRoom, findRoom, joinRoom, watchMembers, saveSetup, watchSetup, watchAnswers,
     resizeBoard, saveBoard, watchOwnBoard, watchBoards,
-    startRound, setHostParticipation, publishCall, watchCalls,
+    startRound, setHostParticipation, publishCall, watchCalls, watchLineEvents,
   };
 }
