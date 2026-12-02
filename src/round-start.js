@@ -11,6 +11,11 @@ export function showRoundStart(panel, service, room, messageFor) {
     <label class="host-participation">
       <input type="checkbox">房主也參賽
     </label>
+    <form class="round-placement">
+      <label for="round-placement-quota">取名人數（0 表示不取名次）</label>
+      <input id="round-placement-quota" type="number" min="0" required>
+      <button type="submit">儲存取名次設定</button>
+    </form>
     <p class="round-readiness"></p>
     <button class="round-start-button" type="button">開始遊戲</button>
     <dialog aria-labelledby="round-incomplete-title">
@@ -28,6 +33,9 @@ export function showRoundStart(panel, service, room, messageFor) {
   const mode = panel.querySelector("#round-call-mode");
   const participation = panel.querySelector(".host-participation input");
   const participationLabel = panel.querySelector(".host-participation");
+  const placementForm = panel.querySelector(".round-placement");
+  const placementQuota = placementForm.querySelector("input");
+  const placementSave = placementForm.querySelector("button");
   const button = panel.querySelector(".round-start-button");
   const dialog = panel.querySelector("dialog");
   const incomplete = panel.querySelector(".round-incomplete");
@@ -37,6 +45,7 @@ export function showRoundStart(panel, service, room, messageFor) {
   let waiting = 0;
   let starting = false;
   let changingSettings = false;
+  let shownQuota;
 
   function render() {
     panel.hidden = config?.phase !== "arranging";
@@ -44,11 +53,18 @@ export function showRoundStart(panel, service, room, messageFor) {
     const manualMode = config?.callMode === "manual";
     button.disabled = busy || ready.length === 0;
     mode.disabled = busy;
+    placementQuota.disabled = busy;
+    placementSave.disabled = busy;
     participationLabel.hidden = manualMode;
     participation.disabled = busy || manualMode;
     if (!changingSettings) {
       mode.value = config?.callMode ?? "random";
       participation.checked = config?.hostParticipates === true;
+      const quota = config?.placementQuota ?? 0;
+      if (shownQuota !== quota) {
+        placementQuota.value = quota;
+        shownQuota = quota;
+      }
     }
     const waitingMessage = waiting > 0
       ? `尚有 ${waiting} 人未填滿。`
@@ -114,6 +130,17 @@ export function showRoundStart(panel, service, room, messageFor) {
   participation.addEventListener("change", () => {
     const selected = participation.checked;
     void updateSettings((revision) => service.setHostParticipation(room.id, revision, selected));
+  });
+
+  placementForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const quota = Number(placementQuota.value);
+    if (!Number.isSafeInteger(quota) || quota < 0) {
+      status.textContent = "取名人數請填 0 或正整數。";
+      return;
+    }
+    if ((config?.placementQuota ?? 0) === quota) return;
+    void updateSettings((revision) => service.setPlacementQuota(room.id, revision, quota));
   });
 
   return (nextConfig, members, boards) => {

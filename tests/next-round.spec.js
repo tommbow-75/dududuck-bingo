@@ -4,7 +4,7 @@ import { createArrangingRoom } from "./firebase-helpers.js";
 
 test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", async ({ page, browser }) => {
   test.setTimeout(90_000);
-  const player = await arrangeRoom(page, browser, { answerCount: 17 });
+  const player = await arrangeRoom(page, browser, { answerCount: 17, placementQuota: 20 });
   const link = page.getByRole("link", { name: "房間加入網址" });
   const roomUrl = await link.getAttribute("href");
   const qr = page.getByRole("img", { name: "加入房間的 QR Code" });
@@ -33,7 +33,9 @@ test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", as
     }
     await expect(player.getByRole("status", { name: "連線廣播" })).toContainText("阿寶新增 1 條線");
     await page.getByRole("button", { name: "結束遊戲", exact: true }).click();
-    await expect(spectator.getByRole("table", { name: "最終成績" })).toBeVisible();
+    const previousResult = spectator.getByRole("table", { name: "最終成績" });
+    await expect(previousResult.getByRole("columnheader", { name: "達標名次" })).toBeVisible();
+    await expect(previousResult.locator("tbody td")).toHaveText(["1", "阿寶", "1", "1", "獲勝"]);
 
     const next = page.getByRole("button", { name: "準備下一局", exact: true });
     await expect(player.getByRole("button", { name: "準備下一局" })).toHaveCount(0);
@@ -50,6 +52,9 @@ test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", as
 
     await expect(page.getByLabel("棋盤尺寸")).toHaveValue("4");
     await expect(page.getByLabel("勝利門檻")).toHaveValue("1");
+    await expect(page.getByRole("checkbox", { name: "啟用取名次" })).toBeChecked();
+    await expect(page.getByRole("spinbutton", { name: "取名人數", exact: true })).toHaveValue("20");
+    await expect(spectator.getByText("取 20 名", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "遊戲設定" })
       .getByLabel("叫號模式", { exact: true })).toHaveValue("manual");
     const answers = page.getByLabel("答案清單", { exact: true });
@@ -79,7 +84,7 @@ test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", as
     await expect(spectator.getByText("目前叫號：答案 1")).toBeVisible();
     await page.getByRole("button", { name: "結束遊戲", exact: true }).click();
     const result = spectator.getByRole("table", { name: "最終成績" });
-    await expect(result.getByRole("row").last()).toContainText("小晴");
+    await expect(result.locator("tbody td")).toHaveText(["1", "小晴", "0", "", ""]);
     await expect(result).not.toContainText("阿寶");
     await expect(result).not.toContainText("獲勝");
   } finally {

@@ -8,6 +8,7 @@ export function showRoundResults(panel) {
           <th scope="col">名次</th>
           <th scope="col">玩家</th>
           <th scope="col">連線數</th>
+          <th class="placement-rank" scope="col" hidden>達標名次</th>
           <th scope="col">結果</th>
         </tr>
       </thead>
@@ -17,6 +18,7 @@ export function showRoundResults(panel) {
 
   const winnerBanner = panel.querySelector(".first-winners");
   const table = panel.querySelector("table");
+  const placementRank = panel.querySelector(".placement-rank");
   const body = table.querySelector("tbody");
 
   return (config, players, sequence, firstWinners, finish) => {
@@ -33,6 +35,8 @@ export function showRoundResults(panel) {
     const totals = firstWinners !== undefined && finish?.sequence <= sequence ? finish.totals : null;
     table.hidden = !totals;
     if (!totals) return;
+    const hasPlacements = config.placementQuota > 0;
+    placementRank.hidden = !hasPlacements;
 
     // players already follows the order of arrival. Equal totals keep that order.
     const standings = players
@@ -47,7 +51,10 @@ export function showRoundResults(panel) {
       previousTotal = total;
 
       const row = document.createElement("tr");
-      for (const value of [rank, nickname, total, winnerIds?.[uid] === true ? "獲勝" : ""]) {
+      const cells = [rank, nickname, total];
+      if (hasPlacements) cells.push(finish.placements?.[uid] ?? "");
+      cells.push(winnerIds?.[uid] === true ? "獲勝" : "");
+      for (const value of cells) {
         row.insertCell().textContent = value;
       }
       return row;

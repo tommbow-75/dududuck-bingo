@@ -62,7 +62,9 @@ export function createRoomService(database, uid, writeOnline) {
         get(child(target, `members/${uid}`)),
       ]);
     } catch (error) {
-      if (String(error.code).toLowerCase() === "permission_denied") throw new ClosedRoomError();
+      if (/permission[ _-]denied/i.test(`${error.code ?? ""} ${error.message ?? ""}`)) {
+        throw new ClosedRoomError();
+      }
       throw error;
     }
 
@@ -207,12 +209,13 @@ export function createRoomService(database, uid, writeOnline) {
     return session;
   }
 
-  function saveSetup(roomId, { boardSize, winningLines, answers, callMode = "random" }, phase, previous) {
+  function saveSetup(roomId, { boardSize, winningLines, answers, callMode = "random", placementQuota = 0 }, phase, previous) {
     return update(roomRef(roomId), {
       setup: {
         boardSize,
         winningLines,
         callMode,
+        placementQuota,
         phase,
         boardRevision: previous?.boardRevision ?? 0,
         hostParticipates: callMode === "random" && previous?.hostParticipates === true,
@@ -244,6 +247,16 @@ export function createRoomService(database, uid, writeOnline) {
       return { ...config, callMode, hostParticipates, hostActivity: serverTimestamp() };
     }, { applyLocally: false });
     if (!result.committed) throw new RoomError("遊戲設定已變更，請重新確認叫號模式。");
+  }
+
+  async function setPlacementQuota(roomId, revision, placementQuota) {
+    const result = await runTransaction(child(roomRef(roomId), "setup"), (config) => {
+      if (config?.phase !== "arranging" || (config.boardRevision ?? 0) !== revision) {
+        return;
+      }
+      return { ...config, hostParticipates: config.hostParticipates === true, placementQuota, hostActivity: serverTimestamp() };
+    }, { applyLocally: false });
+    if (!result.committed) throw new RoomError("遊戲設定已變更，請重新確認取名人數。");
   }
 
   function resizeBoard(roomId, config, boardSize, winningLines) {
@@ -299,15 +312,17 @@ export function createRoomService(database, uid, writeOnline) {
     const target = roomRef(roomId);
     const changed = "叫號紀錄已變更，請確認後再叫號。";
     try {
-      const [setup, boards, members, calls, answers, firstWinners, finish] = await Promise.all(
-        ["setup", "boards", "members", "calls", "answers", "firstWinners", "finish"]
+      const [setup, boards, members, calls, answers, firstWinners, finish, score] = await Promise.all(
+        ["setup", "boards", "members", "calls", "answers", "firstWinners", "finish", "lineScore"]
           .map((path) => get(child(target, path))),
       );
       const config = setup.val();
+      const previousScore = score.val();
       const calledAnswers = [];
       calls.forEach((answer) => { calledAnswers.push(answer.key); });
       if (finish.exists() || config?.phase !== "playing" || config.boardRevision !== revision
-        || calledAnswers.length !== sequence - 1 || calledAnswers.includes(answerId)) {
+        || calledAnswers.length !== sequence - 1 || calledAnswers.includes(answerId)
+        || (config.placementQuota > 0 && (previousScore?.sequence ?? 0) !== sequence - 1)) {
         throw new RoomError(changed);
       }
 
@@ -331,8 +346,24 @@ export function createRoomService(database, uid, writeOnline) {
           writes.firstWinners = { sequence, revision, players: winners };
         }
       }
-      if (sequence === answers.size) {
-        writes.finish = { revision, sequence, reason: "answers", totals };
+      let placements;
+      let quotaReached = false;
+      if (config.placementQuota > 0) {
+        const previousPlacements = previousScore?.placements ?? {};
+        const rank = Object.keys(previousPlacements).length + 1;
+        const qualified = Object.entries(totals)
+          .filter(([playerUid, total]) => total >= config.winningLines && !Object.hasOwn(previousPlacements, playerUid))
+          .map(([playerUid]) => [playerUid, rank]);
+        placements = { ...previousPlacements, ...Object.fromEntries(qualified) };
+        const placementCount = Object.keys(placements).length;
+        writes.lineScore.placements = placements;
+        writes.lineScore.placementCount = placementCount;
+        quotaReached = placementCount >= config.placementQuota;
+      }
+      const exhausted = sequence === answers.size;
+      if (exhausted || quotaReached) {
+        writes.finish = { revision, sequence, reason: exhausted ? "answers" : "quota", totals };
+        if (placements) writes.finish.placements = placements;
       }
       await writeOnline(roomId, writes, () => requireHostConnection(roomId, session));
     } catch (error) {
@@ -371,6 +402,7 @@ export function createRoomService(database, uid, writeOnline) {
       }
 
       const outcome = { revision, sequence, reason: "host", totals };
+      if (currentScore?.placements) outcome.placements = currentScore.placements;
       await writeOnline(roomId, { finish: outcome, "setup/hostActivity": serverTimestamp() },
         () => requireHostConnection(roomId, session));
     } catch (error) {
@@ -448,7 +480,7 @@ export function createRoomService(database, uid, writeOnline) {
   }
 
   return {
-    createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, watchSetup, watchAnswers,
+    createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, setPlacementQuota, watchSetup, watchAnswers,
     closeRoom, watchRoomLifetime, stopWatchingRoom,
     connectHost, watchHostPresence,
     resizeBoard, saveBoard, watchOwnBoard, watchBoards,

@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 
-async function signIn(request) {
+export async function signIn(request) {
   const response = await request.post(
     "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-dududuck-bingo",
     { data: { returnSecureToken: true } },

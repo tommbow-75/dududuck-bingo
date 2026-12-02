@@ -9,10 +9,15 @@ function readSettings(form) {
   const boardSize = Number(form.elements.boardSize.value);
   const winningLines = Number(form.elements.winningLines.value);
   const callMode = form.elements.callMode.value;
+  const placementQuota = form.elements.enablePlacement.checked
+    ? Number(form.elements.placementQuota.value) : 0;
   const { minAnswers, maxLines } = boardSizes[boardSize];
 
   if (!Number.isInteger(winningLines) || winningLines < 1 || winningLines > maxLines) {
     throw new RoomError(`勝利門檻請填 1 到 ${maxLines} 條的整數。`);
+  }
+  if (form.elements.enablePlacement.checked && (!Number.isSafeInteger(placementQuota) || placementQuota < 1)) {
+    throw new RoomError("取名人數請填大於 0 的整數。");
   }
 
   const answers = form.elements.answers.value.split(/\r?\n/)
@@ -26,7 +31,7 @@ function readSettings(form) {
     throw new RoomError(`至少需要 ${minAnswers} 個不同答案。`);
   }
 
-  return { boardSize, winningLines, answers, callMode };
+  return { boardSize, winningLines, answers, callMode, placementQuota };
 }
 
 export function showGameSetup(panel, service, room, messageFor, onSettings) {
@@ -35,6 +40,7 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
     <p class="setup-size" hidden></p>
     <p class="setup-target" hidden></p>
     <p class="setup-mode" hidden></p>
+    <p class="setup-placement" hidden></p>
     <p class="setup-wait" hidden>房主正在準備遊戲。</p>
     <div class="setup-answers" hidden>
       <h3 id="setup-answers-heading">已確定的答案清單</h3>
@@ -53,6 +59,13 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
         <option value="random">隨機</option>
         <option value="manual">手選</option>
       </select>
+      <label class="placement-toggle">
+        <input type="checkbox" name="enablePlacement">啟用取名次
+      </label>
+      <div class="placement-controls" hidden>
+        <label for="placement-quota">取名人數</label>
+        <input id="placement-quota" name="placementQuota" type="number" min="1" value="1" disabled>
+      </div>
       <label for="game-answers">答案清單</label>
       <textarea id="game-answers" name="answers" rows="6" placeholder="每行一個答案"></textarea>
       <div class="setup-actions">
@@ -77,6 +90,8 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
   const size = panel.querySelector(".setup-size");
   const target = panel.querySelector(".setup-target");
   const mode = panel.querySelector(".setup-mode");
+  const placement = panel.querySelector(".setup-placement");
+  const placementControls = panel.querySelector(".placement-controls");
   const wait = panel.querySelector(".setup-wait");
   const answerPanel = panel.querySelector(".setup-answers");
   const answerList = answerPanel.querySelector("ul");
@@ -95,6 +110,12 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
     form.elements.winningLines.max = boardSizes[boardSize].maxLines;
   }
 
+  function showPlacementControls() {
+    const enabled = form.elements.enablePlacement.checked;
+    placementControls.hidden = !enabled;
+    form.elements.placementQuota.disabled = !enabled;
+  }
+
   function render() {
     if (config === undefined) return;
 
@@ -103,10 +124,12 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
     size.hidden = config === null;
     target.hidden = config === null;
     mode.hidden = config === null;
+    placement.hidden = config === null;
     if (config) {
       size.textContent = `${config.boardSize}×${config.boardSize} 棋盤`;
       target.textContent = `勝利門檻 ${config.winningLines} 條`;
       mode.textContent = config.callMode === "manual" ? "叫號模式：手選" : "叫號模式：隨機";
+      placement.textContent = config.placementQuota > 0 ? `取 ${config.placementQuota} 名` : "不取名次";
     }
     answerPanel.hidden = !open || answers === undefined;
     wait.hidden = room.isHost || open;
@@ -119,8 +142,11 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
       form.elements.boardSize.value = config?.boardSize ?? 4;
       form.elements.winningLines.value = config?.winningLines ?? 1;
       form.elements.callMode.value = config?.callMode ?? "random";
+      form.elements.enablePlacement.checked = config?.placementQuota > 0;
+      form.elements.placementQuota.value = config?.placementQuota || 1;
       form.elements.answers.value = answers.join("\n");
       updateLimits();
+      showPlacementControls();
       initializedRevision = revision;
     }
     onSettings(config, answers);
@@ -161,6 +187,7 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
   }, onError);
 
   form.elements.boardSize.addEventListener("change", updateLimits);
+  form.elements.enablePlacement.addEventListener("change", showPlacementControls);
   resizeButton.addEventListener("click", () => {
     const boardSize = config.boardSize === 4 ? 5 : 4;
     const { minAnswers, maxLines } = boardSizes[boardSize];

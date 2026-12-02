@@ -126,7 +126,8 @@ dialog {
   background: #f6cf66;
 }
 
-.host-participation {
+.host-participation,
+.placement-toggle {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -136,7 +137,8 @@ dialog {
   display: none;
 }
 
-.host-participation input {
+.host-participation input,
+.placement-toggle input {
   min-height: auto;
   width: 1.25rem;
   height: 1.25rem;
