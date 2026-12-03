@@ -2,7 +2,14 @@ import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider } from "fireb
 
 export class AppProtectionError extends Error {}
 
+const protections = new WeakMap();
+
 export async function initializeAppProtection(app, { useEmulator }) {
+  const existing = protections.get(app);
+  if (existing) {
+    await existing();
+    return existing;
+  }
   const siteKey = import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY?.trim();
   if (useEmulator && !siteKey) return async () => ({});
   if (!siteKey) {
@@ -46,6 +53,7 @@ export async function initializeAppProtection(app, { useEmulator }) {
       clearTimeout(timeout);
     }
   }
+  protections.set(app, requestHeaders);
   await requestHeaders();
   return requestHeaders;
 }
