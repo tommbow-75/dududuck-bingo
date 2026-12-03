@@ -49,17 +49,42 @@ function roomVerificationFeedback() {
   };
 }
 
-function showHome(service) {
+function showHome(service, session) {
   app.innerHTML = `
     <h1>同樂賓果</h1>
-    <button class="create-room" type="button">建立房間</button>
+    <button class="host-login" type="button">Google 登入房主</button>
+    <p class="host-identity"></p>
+    <button class="create-room" type="button" disabled>建立房間</button>
     <p role="status" class="feedback"></p>
     <section class="local-templates" aria-label="本機模板"></section>
   `;
 
+  const login = app.querySelector(".host-login");
+  const identity = app.querySelector(".host-identity");
   const button = app.querySelector(".create-room");
   const status = app.querySelector("[role='status']");
   const selectedTemplate = showLocalTemplates(app.querySelector(".local-templates"), messageFor);
+  const googleUser = session.user.providerData.some(({ providerId }) => providerId === "google.com");
+  if (googleUser) {
+    identity.textContent = `房主帳號 ${session.user.email ?? ""}，UID ${session.user.uid}`;
+    login.textContent = "切換房主帳號";
+    service.canCreateRoom().then((allowed) => {
+      button.disabled = !allowed;
+      if (!allowed) status.textContent = "此帳號尚未獲准開房，請將 UID 提供給專案管理者。";
+    }).catch((error) => { status.textContent = messageFor(error); });
+  }
+  login.addEventListener("click", async () => {
+    login.disabled = true;
+    try {
+      await session.signInHost();
+      location.reload();
+    } catch (error) {
+      status.textContent = error.code === "auth/popup-blocked"
+        ? "瀏覽器封鎖登入視窗，請允許彈出視窗後再試。"
+        : "Google 登入未完成，請再試一次。";
+      login.disabled = false;
+    }
+  });
   button.addEventListener("click", async () => {
     button.disabled = true;
     status.textContent = "正在建立房間…";
@@ -358,12 +383,13 @@ function showRoom(service, room) {
 }
 
 async function openApp() {
-  const { database, user, readRoomLifetime, writeOnline } = await connectFirebase();
+  const session = await connectFirebase();
+  const { database, user, readRoomLifetime, writeOnline } = session;
   const service = createRoomService(database, user.uid, { readRoomLifetime, writeOnline });
   const roomId = new URLSearchParams(location.search).get("room");
 
   if (roomId === null) {
-    showHome(service);
+    showHome(service, session);
     return;
   }
 
