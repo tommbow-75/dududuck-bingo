@@ -20,16 +20,16 @@ test("Hosting 設定省略資料庫網址時仍能以部署環境指定網址開
   });
   try {
     await page.addInitScript(() => {
-      let success;
+      const callbacks = [];
       self.grecaptcha = {
         enterprise: {
           ready: (callback) => callback(),
           render: (element, options) => {
-            success = options.callback;
-            return 0;
+            callbacks.push(options.callback);
+            return callbacks.length - 1;
           },
-          execute: async () => {
-            success();
+          execute: async (widgetId) => {
+            callbacks[widgetId]();
             return "test-recaptcha-proof";
           },
         },

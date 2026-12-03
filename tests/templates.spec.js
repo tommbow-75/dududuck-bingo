@@ -1,4 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
+import { signInHost } from "./room-helpers.js";
 
 test("本機模板可重開後套用，且房主可在開放填格前調整", async ({ page, browser }) => {
   test.setTimeout(90_000);
@@ -18,6 +19,7 @@ test("本機模板可重開後套用，且房主可在開放填格前調整", as
   await expect(page.getByRole("option", { name: "週末聚會" })).toHaveCount(1);
 
   await page.reload();
+  await signInHost(page);
   await page.getByLabel("開房模板").selectOption({ label: "週末聚會" });
   await page.getByRole("button", { name: "建立房間", exact: true }).click();
   const roomLink = page.getByRole("link", { name: "房間加入網址" });

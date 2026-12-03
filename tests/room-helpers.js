@@ -1,7 +1,20 @@
 import { devices, expect } from "@playwright/test";
+import { signInApprovedHost } from "./firebase-helpers.js";
+
+export async function signInHost(page, approved = true) {
+  const account = await signInApprovedHost(page.request, approved);
+  const popupPromise = page.waitForEvent("popup");
+  await page.getByRole("button", { name: /Google 登入房主|切換房主帳號/ }).click();
+  const popup = await popupPromise;
+  await popup.waitForLoadState("load");
+  await popup.getByText(account.email, { exact: true }).click();
+  await expect(page.locator(".host-identity")).toContainText(account.localId, { timeout: 20_000 });
+  return account;
+}
 
 export async function openRoom(page) {
   await page.goto("/");
+  await signInHost(page);
   await page.getByRole("button", { name: "建立房間" }).click();
 
   const roomLink = page.getByRole("link", { name: "房間加入網址" });

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { build, preview } from "vite";
+import { signInHost } from "./room-helpers.js";
 
 async function startProtectedPreview(directory) {
   await build({
@@ -12,16 +13,16 @@ async function startProtectedPreview(directory) {
 
 async function mockAttestation(page, { deny = false } = {}) {
   await page.addInitScript(() => {
-    let success;
+    const callbacks = [];
     self.grecaptcha = {
       enterprise: {
         ready: (callback) => callback(),
         render: (element, options) => {
-          success = options.callback;
-          return 0;
+          callbacks.push(options.callback);
+          return callbacks.length - 1;
         },
-        execute: async () => {
-          success();
+        execute: async (widgetId) => {
+          callbacks[widgetId]();
           return "test-recaptcha-proof";
         },
       },
@@ -33,7 +34,7 @@ async function mockAttestation(page, { deny = false } = {}) {
     return route.fulfill({
       status: deny ? 403 : 200,
       json: deny ? { error: { message: "denied" } } : {
-        token: exchanges === 1 ? "test-app-check-token" : "rotated-app-check-token",
+        token: exchanges <= 2 ? "test-app-check-token" : "rotated-app-check-token",
         ttl: "3600s",
       },
     });
@@ -62,6 +63,7 @@ test("App Check 驗證通過後，REST 關房與期限核對都帶上驗證憑�
     await mockAttestation(page);
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     await page.goto(origin);
+    await signInHost(page);
     await page.getByRole("button", { name: "建立房間", exact: true }).click();
     await expect(page.getByRole("link", { name: "房間加入網址" })).toBeVisible();
     await expect(page.getByRole("button", { name: "關閉房間", exact: true })).toBeEnabled();
@@ -71,6 +73,7 @@ test("App Check 驗證通過後，REST 關房與期限核對都帶上驗證憑�
     expect((await closeRequest).headers()["x-firebase-appcheck"]).toBe("test-app-check-token");
     await expect(page.getByRole("heading", { name: "房間已關閉" })).toBeVisible();
     await page.goto(origin);
+    await signInHost(page);
     await page.getByRole("button", { name: "建立房間", exact: true }).click();
     await expect(page.getByRole("link", { name: "房間加入網址" })).toBeVisible();
     await page.clock.install();
@@ -91,7 +94,7 @@ test("App Check 拒絕驗證時停止初始化並顯示稍候重試", async ({ p
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`);
     await expect(page.getByRole("status")).toHaveText("網站驗證暫時無法完成，請稍候再試。");
     await expect(page.getByRole("button", { name: "建立房間" })).toHaveCount(0);
-    expect(attempts).toBe(1);
+    expect(attempts).toBe(2);
   } finally {
     await new Promise((resolve) => server.httpServer.close(resolve));
   }

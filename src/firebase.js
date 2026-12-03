@@ -4,11 +4,14 @@ import {
   browserLocalPersistence,
   browserSessionPersistence,
   connectAuthEmulator,
+  browserPopupRedirectResolver,
+  GoogleAuthProvider,
+  signInWithPopup,
   indexedDBLocalPersistence,
   initializeAuth,
   signInAnonymously,
 } from "firebase/auth";
-import { connectDatabaseEmulator, getDatabase } from "firebase/database";
+import { connectDatabaseEmulator, getDatabase, get, ref } from "firebase/database";
 
 const demoProjectId = "demo-dududuck-bingo";
 
@@ -123,26 +126,55 @@ export async function connectFirebase() {
         apiKey: "demo-dududuck-bingo",
         projectId: demoProjectId,
         appId: "1:123456789:web:bingo-emulator",
+        authDomain: `${demoProjectId}.firebaseapp.com`,
         databaseURL: `https://${demoProjectId}-default-rtdb.firebaseio.com`,
       }
     : await loadHostingConfig();
 
-  const app = initializeApp(config);
-  const requestHeaders = await initializeAppProtection(app, { useEmulator });
-  const auth = initializeAuth(app, {
-    persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
-  });
-  const database = getDatabase(app);
+  const playerApp = initializeApp(config);
+  const hostApp = initializeApp(config, "host");
+  const [playerHeaders, hostHeaders] = await Promise.all([
+    initializeAppProtection(playerApp, { useEmulator }),
+    initializeAppProtection(hostApp, { useEmulator }),
+  ]);
+  const persistence = [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence];
+  const playerAuth = initializeAuth(playerApp, { persistence });
+  const hostAuth = initializeAuth(hostApp, { persistence });
+  const playerDatabase = getDatabase(playerApp);
+  const hostDatabase = getDatabase(hostApp);
 
   if (useEmulator) {
-    connectAuthEmulator(auth, "http://127.0.0.1:9099", {
-      disableWarnings: true,
-    });
-    connectDatabaseEmulator(database, "127.0.0.1", 9000);
+    for (const auth of [playerAuth, hostAuth]) {
+      connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+    }
+    for (const database of [playerDatabase, hostDatabase]) {
+      connectDatabaseEmulator(database, "127.0.0.1", 9000);
+    }
   }
 
-  await auth.authStateReady();
-  const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
+  await Promise.all([playerAuth.authStateReady(), hostAuth.authStateReady()]);
+  const player = playerAuth.currentUser ?? (await signInAnonymously(playerAuth)).user;
+  const roomId = new URLSearchParams(location.search).get("room");
+  let useHost = !roomId && hostAuth.currentUser !== null;
+  if (roomId && /^[A-Za-z0-9_-]{20}$/.test(roomId) && hostAuth.currentUser) {
+    try {
+      const hostUid = await get(ref(playerDatabase, `rooms/${roomId}/hostUid`));
+      useHost = hostUid.val() === hostAuth.currentUser.uid;
+    } catch {
+      // 房間有效性由一般入房流程顯示。
+    }
+  }
+  const database = useHost ? hostDatabase : playerDatabase;
+  const user = useHost ? hostAuth.currentUser : player;
 
-  return { database, user, ...onlineRoomAccess(config, user, useEmulator, requestHeaders) };
+  return {
+    database,
+    user,
+    signInHost: async () => {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      return signInWithPopup(hostAuth, provider, browserPopupRedirectResolver);
+    },
+    ...onlineRoomAccess(config, user, useEmulator, useHost ? hostHeaders : playerHeaders),
+  };
 }

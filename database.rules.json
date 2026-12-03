@@ -4,7 +4,7 @@
     ".write": false,
     "rooms": {
       "$roomId": {
-        ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid && !newData.child('members').exists() && !newData.child('nicknameClaims').exists() && !newData.child('boards').exists() && !newData.child('calls').exists() && !newData.child('lastCall').exists() && !newData.child('firstWinners').exists() && !newData.child('finish').exists() && !newData.child('hostConnections').exists() && !newData.child('closed').exists()) || (data.child('hostUid').val() === auth.uid && newData.child('closed').val() === true && !newData.child('hostUid').exists() && !newData.child('createdAt').exists() && !newData.child('hostConnections').exists() && !newData.child('setup').exists() && !newData.child('answers').exists() && !newData.child('members').exists() && !newData.child('nicknameClaims').exists() && !newData.child('boards').exists() && !newData.child('calls').exists() && !newData.child('lastCall').exists() && !newData.child('lineScore').exists() && !newData.child('lineEvents').exists() && !newData.child('firstWinners').exists() && !newData.child('finish').exists()))",
+        ".write": "auth != null && ((!data.exists() && auth.token.firebase.sign_in_provider === 'google.com' && root.child('approvedHosts').child(auth.uid).val() === true && newData.child('hostUid').val() === auth.uid && !newData.child('members').exists() && !newData.child('nicknameClaims').exists() && !newData.child('boards').exists() && !newData.child('calls').exists() && !newData.child('lastCall').exists() && !newData.child('firstWinners').exists() && !newData.child('finish').exists() && !newData.child('hostConnections').exists() && !newData.child('closed').exists()) || (data.child('hostUid').val() === auth.uid && newData.child('closed').val() === true && !newData.child('hostUid').exists() && !newData.child('createdAt').exists() && !newData.child('hostConnections').exists() && !newData.child('setup').exists() && !newData.child('answers').exists() && !newData.child('members').exists() && !newData.child('nicknameClaims').exists() && !newData.child('boards').exists() && !newData.child('calls').exists() && !newData.child('lastCall').exists() && !newData.child('lineScore').exists() && !newData.child('lineEvents').exists() && !newData.child('firstWinners').exists() && !newData.child('finish').exists()))",
         ".validate": "newData.hasChildren(['hostUid', 'createdAt']) || newData.child('closed').val() === true",
         "hostUid": {
           ".read": "(auth != null) && data.parent().child('createdAt').isNumber() && now - (data.parent().child('setup/hostActivity').isNumber() ? data.parent().child('setup/hostActivity').val() : data.parent().child('createdAt').val()) < 10800000",
@@ -255,6 +255,12 @@
         "$other": {
           ".validate": false
         }
+      }
+    },
+    "approvedHosts": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
       }
     }
   }
