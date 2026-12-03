@@ -1,4 +1,6 @@
 import QRCode from "qrcode";
+import { onValue, ref } from "firebase/database";
+import { createRetrySchedule } from "./retry-schedule.js";
 import { connectFirebase, FirebaseConfigError } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
 import { showLineAnnouncements } from "./line-announcements.js";
@@ -43,7 +45,21 @@ function roomVerificationFeedback() {
   feedback.textContent = "正在確認房間是否有效…";
   feedback.hidden = true;
   app.append(feedback);
-  return (checking) => {
+  return (checking, state = {}) => {
+    feedback.replaceChildren();
+    const message = document.createElement("span");
+    message.textContent = state.offline ? "目前離線，請保持此頁，連線恢復後會自動接續。"
+      : state.denied ? "驗證未通過，請確認權限後重新進房。"
+      : state.waiting ? "連線暫時無法確認，等待重試，請保持此頁。" : "正在確認房間是否有效…";
+    feedback.append(message);
+    if (state.retry) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "再試一次";
+      button.disabled = state.disabled !== false;
+      button.addEventListener("click", state.retry, { once: true });
+      feedback.append(button);
+    }
     feedback.hidden = !checking;
     app.classList.toggle("checking-room", checking);
   };
@@ -385,6 +401,7 @@ function showRoom(service, room) {
 async function openApp() {
   const session = await connectFirebase();
   const { database, user, readRoomLifetime, writeOnline } = session;
+  observeConnection(database);
   const service = createRoomService(database, user.uid, { readRoomLifetime, writeOnline });
   const roomId = new URLSearchParams(location.search).get("room");
 
@@ -401,11 +418,89 @@ async function openApp() {
   }
 }
 
-openApp().catch((error) => {
+let connectionDatabase;
+
+function observeConnection(database) {
+  if (connectionDatabase === database) return;
+  connectionDatabase = database;
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  status.className = "connection-status";
+  app.before(status);
+  let connected = false;
+  let interrupted = false;
+  function render() {
+    if (connected && navigator.onLine) {
+      status.textContent = interrupted ? "連線已恢復。" : "";
+      status.hidden = !interrupted;
+    } else {
+      interrupted = true;
+      status.hidden = false;
+      status.textContent = navigator.onLine
+        ? "正在重新連線，請保持此頁。" : "目前離線，請保持此頁，連線恢復後會自動接續。";
+    }
+  }
+  const unsubscribe = onValue(ref(database, ".info/connected"), (snapshot) => {
+    connected = snapshot.val() === true;
+    render();
+  });
+  window.addEventListener("online", render);
+  window.addEventListener("offline", render);
+  window.addEventListener("pagehide", (event) => {
+    if (event.persisted) return;
+    unsubscribe();
+    window.removeEventListener("online", render);
+    window.removeEventListener("offline", render);
+    status.remove();
+  }, { once: true });
+}
+
+const startupRetry = createRetrySchedule("startup");
+let starting = false;
+let startupTimer;
+
+async function startApp() {
+  if (starting) return;
+  clearTimeout(startupTimer);
+  if (startupRetry.remaining() > 0) {
+    const status = app.querySelector("[role='status']");
+    if (status) status.textContent = "正在等待重新連線，請保持此頁。";
+    startupTimer = setTimeout(startApp, startupRetry.remaining());
+    return;
+  }
+  starting = true;
+  startupRetry.reserve();
+  try {
+    await openApp();
+    startupRetry.reset();
+  } catch (error) {
+    showStartupError(error);
+  } finally {
+    starting = false;
+  }
+}
+
+function showStartupError(error) {
   if (error instanceof ClosedRoomError) {
+    startupRetry.reset();
     showClosedRoom();
     return;
   }
-  const status = app.querySelector("[role='status']");
+  const status = app.querySelector("[role='status']") ?? document.createElement("p");
+  if (!status.isConnected) app.append(status);
   status.textContent = messageFor(error);
-});
+  if (error instanceof FirebaseConfigError || /AppProtection|app-check|permission|unauthorized/i.test(`${error.code ?? ""} ${error.constructor?.name ?? ""}`)) return;
+  const delay = startupRetry.defer();
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "重新連線";
+  button.disabled = true;
+  status.after(button);
+  startupTimer = setTimeout(() => { button.disabled = false; }, delay);
+  button.addEventListener("click", () => {
+    button.remove();
+    void startApp();
+  }, { once: true });
+}
+
+void startApp();
