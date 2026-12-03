@@ -219,6 +219,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
         placementQuota,
         phase,
         boardRevision: previous?.boardRevision ?? 0,
+        roundNumber: previous?.roundNumber ?? 1,
         hostParticipates: callMode === "random" && previous?.hostParticipates === true,
         hostActivity: serverTimestamp(),
       },
@@ -232,7 +233,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
 
   function prepareNextRound(roomId, { startingPlayerUid, ...config }) {
     return update(roomRef(roomId), {
-      setup: { ...config, phase: "draft", boardRevision: config.boardRevision + 1, hostActivity: serverTimestamp() },
+      setup: { ...config, phase: "draft", boardRevision: config.boardRevision + 1, roundNumber: (config.roundNumber ?? 1) + 1, hostActivity: serverTimestamp() },
       boards: null,
       calls: null,
       lastCall: null,
@@ -338,7 +339,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
       }
 
       const players = eligibleRoomPlayers({ hostUid: uid }, config, orderedMembers(members));
-      const { totals, playersWithNewLines } = scoreCall(config, players, boards.val() ?? {}, calledAnswers, answerId);
+      const { totals, playersWithNewLines, newLines } = scoreCall(config, players, boards.val() ?? {}, calledAnswers, answerId);
       const hasAnnouncement = playersWithNewLines.length > 0;
       const writes = {
         [`calls/${answerId}`]: sequence,
@@ -348,6 +349,14 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
       };
       if (hasAnnouncement) {
         writes[`lineEvents/${answerId}`] = { sequence, revision, players: playersWithNewLines };
+      }
+      const roundNumber = config.roundNumber ?? 1;
+      for (const line of newLines) {
+        const lineId = `${line.direction}-${line.lineNumber}`;
+        writes[`lineRecords/${roundNumber}/${line.playerUid}/${lineId}`] = {
+          ...line, lineId, roundNumber, revision, sequence, answerId,
+          answer: answers.child(answerId).val(), recordedAt: serverTimestamp(),
+        };
       }
       if (!firstWinners.exists()) {
         const winners = Object.fromEntries(Object.entries(totals)
@@ -474,6 +483,24 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     }
   }
 
+  function recordsFromSnapshot(snapshot) {
+    const records = [];
+    snapshot.forEach((round) => round.forEach((player) => player.forEach((line) => {
+      records.push({ id: `${round.key}/${player.key}/${line.key}`, ...line.val() });
+    })));
+    return records.sort((left, right) => left.roundNumber - right.roundNumber
+      || left.sequence - right.sequence || left.playerUid.localeCompare(right.playerUid, "en")
+      || left.lineId.localeCompare(right.lineId, "en"));
+  }
+
+  async function getLineRecords(roomId) {
+    return recordsFromSnapshot(await get(child(roomRef(roomId), "lineRecords")));
+  }
+
+  function watchLineRecords(roomId, onRecords, onError) {
+    return watch(roomId, "lineRecords", (snapshot) => onRecords(recordsFromSnapshot(snapshot)), onError);
+  }
+
   function watchSetup(roomId, onSetup, onError) {
     watch(roomId, "setup", (snapshot) => {
       onSetup(snapshot.val());
@@ -497,5 +524,6 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     resizeBoard, saveBoardCell, watchOwnBoard, watchBoards,
     startRound, setHostParticipation, publishCall, watchCalls, watchLineEvents,
     finishRound, prepareNextRound, watchFirstWinners, watchFinish,
+    getLineRecords, watchLineRecords,
   };
 }

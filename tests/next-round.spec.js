@@ -97,7 +97,7 @@ test("續局只允許原房主完整重置，並拒絕前局棋盤回寫", async
   expect((await setBoard(16)).ok()).toBeTruthy();
   expect((await start()).ok()).toBeTruthy();
 
-  const setup = { phase: "draft", boardSize: 4, winningLines: 1, boardRevision: 1 };
+  const setup = { phase: "draft", boardSize: 4, winningLines: 1, boardRevision: 1, roundNumber: 2 };
   const reset = (session, fields) => request.patch(`${roomUrl}.json`, options(session, { setup, ...fields }));
   const cleanup = {
     boards: null, calls: null, lastCall: null, lineScore: null, lineEvents: null, firstWinners: null, finish: null,

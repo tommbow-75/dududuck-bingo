@@ -2,6 +2,7 @@ import QRCode from "qrcode";
 import { connectFirebase, FirebaseConfigError } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
 import { showLineAnnouncements } from "./line-announcements.js";
+import { showLineRecords } from "./line-records.js";
 import { showLocalTemplates } from "./local-templates.js";
 import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
 import { showRoundCalls } from "./round-calls.js";
@@ -161,6 +162,7 @@ function showRoom(service, room) {
     </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
+    <section class="line-records" aria-label="跨局連線紀錄" hidden></section>
   `;
 
   app.querySelector(".room-role").textContent = room.isHost
@@ -309,6 +311,8 @@ function showRoom(service, room) {
   function showRosterError(error) {
     rosterStatus.textContent = messageFor(error);
   }
+
+  showLineRecords(app.querySelector(".line-records"), service, room, showRosterError);
 
   service.watchRoomLifetime(room.id, {
     onClose: closeRoomView,
