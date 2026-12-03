@@ -9,9 +9,9 @@ export async function openRoom(page) {
   return roomLink;
 }
 
-export async function arrangeRoom(page, browser, { boardSize = 4, answerCount = 25, winningLines = 1, placementQuota = 0 } = {}) {
+export async function arrangeRoom(page, browser, { boardSize = 4, answerCount = 25, winningLines = 1, placementQuota = 0, playerContext } = {}) {
   const roomLink = await openRoom(page);
-  const player = await browser.newPage(devices["Pixel 7"]);
+  const player = playerContext ? await playerContext.newPage() : await browser.newPage(devices["Pixel 7"]);
   await player.goto(await roomLink.getAttribute("href"));
   await player.getByLabel("暱稱").fill("阿寶");
   await player.getByRole("button", { name: "加入房間" }).click();

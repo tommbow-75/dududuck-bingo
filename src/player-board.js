@@ -97,17 +97,15 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
   }
 
   answerSelect.addEventListener("change", async () => {
-    if (config?.phase !== "arranging") return;
-    const cells = { ...cellsForRevision() };
+    if (config?.phase !== "arranging" || selectedCell === null) return;
+    const cell = selectedCell;
     const answer = answerSelect.value;
-    if (answer === "") delete cells[selectedCell];
-    else cells[selectedCell] = answer;
 
     saving = true;
     feedback.textContent = "";
     render();
     try {
-      await service.saveBoard(room.id, config.boardRevision ?? 0, cells);
+      await service.saveBoardCell(room.id, config.boardRevision ?? 0, cell, answer);
     } catch (error) {
       feedback.textContent = messageFor(error);
     } finally {

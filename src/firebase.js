@@ -1,12 +1,17 @@
 import { initializeApp } from "firebase/app";
 import {
+  browserLocalPersistence,
+  browserSessionPersistence,
   connectAuthEmulator,
-  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
   signInAnonymously,
 } from "firebase/auth";
 import { connectDatabaseEmulator, getDatabase } from "firebase/database";
 
 const demoProjectId = "demo-dududuck-bingo";
+
+export class FirebaseConfigError extends Error {}
 
 function onlineRoomWriter(config, user, useEmulator) {
   const configuredUrl = new URL(config.databaseURL);
@@ -50,9 +55,19 @@ function onlineRoomWriter(config, user, useEmulator) {
 async function loadHostingConfig() {
   const response = await fetch("/__/firebase/init.json");
   if (!response.ok) {
-    throw new Error("無法讀取 Firebase Hosting 設定。");
+    throw new FirebaseConfigError("無法讀取 Firebase Hosting 設定。");
   }
-  return response.json();
+  const config = await response.json();
+  const databaseURL = import.meta.env.VITE_FIREBASE_DATABASE_URL?.trim() || config.databaseURL;
+  const invalidUrl = "缺少有效的 Firebase Realtime Database 網址，請設定 VITE_FIREBASE_DATABASE_URL 後重新部署。";
+  let parsed;
+  try {
+    parsed = new URL(databaseURL);
+  } catch {
+    throw new FirebaseConfigError(invalidUrl);
+  }
+  if (parsed.protocol !== "https:") throw new FirebaseConfigError(invalidUrl);
+  return { ...config, databaseURL };
 }
 
 export async function connectFirebase() {
@@ -66,7 +81,9 @@ export async function connectFirebase() {
     : await loadHostingConfig();
 
   const app = initializeApp(config);
-  const auth = getAuth(app);
+  const auth = initializeAuth(app, {
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+  });
   const database = getDatabase(app);
 
   if (useEmulator) {

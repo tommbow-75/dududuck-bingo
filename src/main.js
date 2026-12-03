@@ -1,5 +1,5 @@
 import QRCode from "qrcode";
-import { connectFirebase } from "./firebase.js";
+import { connectFirebase, FirebaseConfigError } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
 import { showLineAnnouncements } from "./line-announcements.js";
 import { showLocalTemplates } from "./local-templates.js";
@@ -19,7 +19,7 @@ import "./styles.css";
 const app = document.querySelector("#app");
 
 function messageFor(error) {
-  return error instanceof RoomError
+  return error instanceof RoomError || error instanceof FirebaseConfigError
     ? error.message
     : "目前無法連線，請稍後再試。";
 }

@@ -1,4 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
+import { signIn } from "./firebase-helpers.js";
 import { openRoom } from "./room-helpers.js";
 
 test("房主開房後，玩家可從房間分享網址加入，雙方看到同一入房名單", async ({ page, browser }) => {
@@ -86,4 +87,21 @@ test("未入房的身分無法列出房間、讀取入房名單或更改房主",
   expect(listMembers.status()).toBe(401);
   expect(changeHost.status()).toBe(401);
   await expect(roomLink).toBeVisible();
+});
+
+test("玩家不能把自己的入房時間改成過去的時間", async ({ page, request }) => {
+  const roomLink = await openRoom(page);
+  const roomId = new URL(await roomLink.getAttribute("href")).searchParams.get("room");
+  const { idToken, localId } = await signIn(request);
+  const join = (joinedAt) => request.patch(`http://127.0.0.1:9000/rooms/${roomId}.json`, {
+    params: { ns: "demo-dududuck-bingo-default-rtdb", auth: idToken },
+    data: {
+      [`members/${localId}`]: { nickname: "小初", joinedAt },
+      "nicknameClaims/小初": localId,
+    },
+  });
+
+  expect((await join(0)).status()).toBe(401);
+  expect((await join({ ".sv": "timestamp" })).ok()).toBeTruthy();
+  await expect(page.getByRole("list", { name: "入房名單" })).toContainText("小初");
 });

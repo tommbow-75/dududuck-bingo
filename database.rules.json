@@ -76,7 +76,7 @@
               ".validate": "newData.isString() && newData.val().matches(/^.{1,32}$/)"
             },
             "joinedAt": {
-              ".validate": "newData.isNumber() && newData.val() <= now"
+              ".validate": "newData.val() === now"
             },
             "$other": {
               ".validate": false
