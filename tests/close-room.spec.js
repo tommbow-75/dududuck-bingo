@@ -1,6 +1,6 @@
 import { devices, expect, test } from "@playwright/test";
-import { arrangeRoom, placeAnswer } from "./room-helpers.js";
-import { createArrangingRoom } from "./firebase-helpers.js";
+import { arrangeRoom, openRoom, placeAnswer } from "./room-helpers.js";
+import { createArrangingRoom, signIn } from "./firebase-helpers.js";
 
 const idleLimit = 3 * 60 * 60 * 1000;
 
@@ -18,6 +18,8 @@ function adminRoom(request, url) {
 }
 
 test("房主手動關房後，房內玩家和掃描舊 QR Code 的人都看到房間已關閉", async ({ page, browser, request }) => {
+  test.setTimeout(60_000);
+  const otherUser = await signIn(request);
   const player = await arrangeRoom(page, browser);
   const url = page.url();
   const stored = adminRoom(request, url);
@@ -31,9 +33,68 @@ test("房主手動關房後，房內玩家和掃描舊 QR Code 的人都看到�
     }
     await visitor.goto(url);
     await expect(visitor.getByRole("heading", { name: "房間已關閉" })).toBeVisible();
-    expect(await (await stored.get()).json()).toBeNull();
+    const roomId = new URL(url).searchParams.get("room");
+    const room = `http://127.0.0.1:9000/rooms/${roomId}.json`;
+    const reopened = await request.put(room, {
+      params: { ns: "demo-dududuck-bingo-default-rtdb", auth: otherUser.idToken },
+      data: { hostUid: otherUser.localId, createdAt: { ".sv": "timestamp" } },
+    });
+    expect(reopened.status()).toBe(401);
+    expect(await (await stored.get()).json()).toEqual({ closed: true });
   } finally {
     await Promise.all([player.context().close(), visitor.context().close()]);
+  }
+});
+
+test("本地期限已到、伺服器已收到房主操作時，仍可留在原房間", async ({ page, browser, request }) => {
+  test.setTimeout(45_000);
+  const link = await openRoom(page);
+  const url = await link.getAttribute("href");
+  await page.getByLabel("答案清單", { exact: true }).fill(
+    Array.from({ length: 16 }, (_, index) => `答案 ${index + 1}`).join("\n"),
+  );
+  await page.getByRole("button", { name: "儲存設定" }).click();
+  await expect(page.getByText("設定已儲存。", { exact: true })).toBeVisible();
+  const stored = adminRoom(request, url);
+  const viewer = await browser.newPage(devices["Pixel 7"]);
+
+  try {
+    let oldActivity;
+    let delivered = false;
+    let deferredCheck;
+    const isActivityCheck = (url) => new URL(url).pathname.endsWith("/setup/hostActivity.json");
+    await viewer.route(isActivityCheck, (route) => { deferredCheck = route; });
+    await viewer.routeWebSocket(/^ws:\/\/127\.0\.0\.1:9000\//, (route) => {
+      const remote = route.connectToServer();
+      remote.onMessage((message) => {
+        if (delivered) return;
+        route.send(message);
+        if (typeof message === "string" && oldActivity && message.includes(String(oldActivity))) {
+          delivered = true;
+        }
+      });
+    });
+    await viewer.goto(url);
+    await viewer.getByLabel("暱稱").fill("阿寶");
+    await viewer.getByRole("button", { name: "加入房間" }).click();
+    await expect(viewer.getByText("房主正在準備遊戲。", { exact: true })).toBeVisible();
+
+    oldActivity = Date.now() - idleLimit + 5_000;
+    expect((await stored.patch({ "setup/hostActivity": oldActivity })).ok()).toBeTruthy();
+    await expect.poll(() => delivered).toBe(true);
+    await page.getByRole("button", { name: "開放填格" }).click();
+    await expect(page.getByText("已開放填格。", { exact: true })).toBeVisible();
+
+    await expect.poll(() => Boolean(deferredCheck), { timeout: 9_000 }).toBe(true);
+    await expect(viewer.getByRole("heading", { name: "同樂賓果" })).toBeHidden();
+    const result = viewer.waitForResponse((response) => isActivityCheck(response.url()));
+    await deferredCheck.continue();
+    const requested = await result;
+    expect(requested.ok()).toBeTruthy();
+    await expect(viewer.getByRole("heading", { name: "同樂賓果" })).toBeVisible();
+    await expect(viewer.getByRole("heading", { name: "房間已關閉" })).toHaveCount(0);
+  } finally {
+    await viewer.context().close();
   }
 });
 

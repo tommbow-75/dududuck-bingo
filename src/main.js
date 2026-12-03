@@ -31,8 +31,22 @@ function roomUrl(roomId) {
 }
 
 function showClosedRoom() {
+  app.classList.remove("checking-room");
   app.innerHTML = '<h1>房間已關閉</h1><a>回首頁</a>';
   app.querySelector("a").href = location.pathname;
+}
+
+function roomVerificationFeedback() {
+  const feedback = document.createElement("p");
+  feedback.className = "room-verification";
+  feedback.setAttribute("role", "status");
+  feedback.textContent = "正在確認房間是否有效…";
+  feedback.hidden = true;
+  app.append(feedback);
+  return (checking) => {
+    feedback.hidden = !checking;
+    app.classList.toggle("checking-room", checking);
+  };
 }
 
 function showHome(service) {
@@ -81,8 +95,10 @@ function showJoin(service, room) {
     service.stopWatchingRoom(room.id);
     showClosedRoom();
   }
-  service.watchRoomLifetime(room.id, closeJoinView, (error) => {
-    status.textContent = messageFor(error);
+  service.watchRoomLifetime(room.id, {
+    onClose: closeJoinView,
+    onChecking: roomVerificationFeedback(),
+    onError: (error) => { status.textContent = messageFor(error); },
   });
 
   form.addEventListener("submit", async (event) => {
@@ -276,7 +292,11 @@ function showRoom(service, room) {
     rosterStatus.textContent = messageFor(error);
   }
 
-  service.watchRoomLifetime(room.id, closeRoomView, showRosterError);
+  service.watchRoomLifetime(room.id, {
+    onClose: closeRoomView,
+    onChecking: roomVerificationFeedback(),
+    onError: showRosterError,
+  });
 
   service.watchMembers(room.id, (value) => {
     members = value;
@@ -320,8 +340,8 @@ function showRoom(service, room) {
 }
 
 async function openApp() {
-  const { database, user, writeOnline } = await connectFirebase();
-  const service = createRoomService(database, user.uid, writeOnline);
+  const { database, user, readRoomLifetime, writeOnline } = await connectFirebase();
+  const service = createRoomService(database, user.uid, { readRoomLifetime, writeOnline });
   const roomId = new URLSearchParams(location.search).get("room");
 
   if (roomId === null) {

@@ -209,6 +209,10 @@ ul {
   display: none;
 }
 
+.checking-room > :not(.room-verification) {
+  display: none;
+}
+
 .room-role,
 .roster-empty {
   color: #cbdfd2;

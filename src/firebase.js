@@ -8,17 +8,48 @@ import { connectDatabaseEmulator, getDatabase } from "firebase/database";
 
 const demoProjectId = "demo-dududuck-bingo";
 
-function onlineRoomWriter(config, user, useEmulator) {
+function onlineRoomAccess(config, user, useEmulator) {
   const configuredUrl = new URL(config.databaseURL);
   const origin = useEmulator ? "http://127.0.0.1:9000" : configuredUrl.origin;
   const namespace = configuredUrl.hostname.split(".")[0];
 
-  return async (roomId, changes, checkConnection) => {
-    const token = await user.getIdToken();
-    checkConnection();
-    const url = new URL(`/rooms/${roomId}.json`, origin);
+  function roomResource(roomId, token, path = "") {
+    const url = new URL(`/rooms/${roomId}${path}.json`, origin);
     url.searchParams.set("auth", token);
     if (useEmulator) url.searchParams.set("ns", namespace);
+    return url;
+  }
+
+  async function readRoomLifetime(roomId) {
+    const token = await user.getIdToken();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5_000);
+    const options = {
+      cache: "no-store",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: controller.signal,
+    };
+    try {
+      // The host identity is readable only while the room passes the server deadline.
+      const [host, clock] = await Promise.all([
+        fetch(roomResource(roomId, token, "/hostUid"), options),
+        fetch(roomResource(roomId, token, "/setup/hostActivity"), options),
+      ]);
+      if (!host.ok || !clock.ok || typeof await host.json() !== "string") return null;
+      return { hostActivity: await clock.json() };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timeout);
+      controller.abort();
+    }
+  }
+
+  async function writeOnline(roomId, changes, checkConnection) {
+    const token = await user.getIdToken();
+    checkConnection();
+    const url = roomResource(roomId, token);
 
     // Fetch sends the operation once and leaves no write in the SDK's offline queue.
     const controller = new AbortController();
@@ -27,8 +58,8 @@ function onlineRoomWriter(config, user, useEmulator) {
     let response;
     try {
       response = await fetch(url, {
-        method: changes === null ? "DELETE" : "PATCH",
-        body: changes === null ? undefined : JSON.stringify(changes),
+        method: changes === null ? "PUT" : "PATCH",
+        body: JSON.stringify(changes === null ? { closed: true } : changes),
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
         redirect: "error",
@@ -44,7 +75,9 @@ function onlineRoomWriter(config, user, useEmulator) {
       throw Object.assign(new Error("無法變更房間的遊戲進度。"), { code: "permission_denied" });
     }
     if (!response.ok) throw new Error("無法確認房間最新進度。");
-  };
+  }
+
+  return { readRoomLifetime, writeOnline };
 }
 
 async function loadHostingConfig() {
@@ -79,5 +112,5 @@ export async function connectFirebase() {
   await auth.authStateReady();
   const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
 
-  return { database, user, writeOnline: onlineRoomWriter(config, user, useEmulator) };
+  return { database, user, ...onlineRoomAccess(config, user, useEmulator) };
 }

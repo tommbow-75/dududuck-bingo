@@ -2,29 +2,60 @@ import { child, onValue, ref } from "firebase/database";
 
 const roomIdleLimit = 3 * 60 * 60 * 1000;
 
-export function observeRoomLifetime(database, room, onClose, onError) {
+export function observeRoomLifetime(database, room, readCurrent, { onClose, onChecking, onError }) {
   let createdAt;
   let hostActivity;
   let serverOffset;
   let timer;
   let closed = false;
   let stopped = false;
+  let checking = false;
+
+  function remainingTime() {
+    return (hostActivity ?? createdAt) + roomIdleLimit - (Date.now() + serverOffset);
+  }
 
   function checkDeadline() {
     clearTimeout(timer);
-    if (closed) return;
+    if (stopped || closed) return;
     if (createdAt === null) {
       close();
       return;
     }
-    if (createdAt === undefined || hostActivity === undefined || serverOffset === undefined) return;
+    if (checking || createdAt === undefined || hostActivity === undefined || serverOffset === undefined) return;
 
-    const deadline = (hostActivity ?? createdAt) + roomIdleLimit;
-    const remaining = deadline - (Date.now() + serverOffset);
+    const remaining = remainingTime();
     if (remaining <= 0) {
-      close();
+      void verifyDeadline();
     } else {
+      onChecking(false);
       timer = setTimeout(checkDeadline, remaining);
+    }
+  }
+
+  async function verifyDeadline() {
+    checking = true;
+    onChecking(true);
+    let current;
+    try {
+      current = await readCurrent();
+    } catch {
+      current = null;
+    }
+    checking = false;
+    if (stopped || closed) return;
+    if (!current) {
+      close();
+      return;
+    }
+    if (typeof current.hostActivity === "number" && current.hostActivity > (hostActivity ?? 0)) {
+      hostActivity = current.hostActivity;
+    }
+    if (remainingTime() > 0) {
+      checkDeadline();
+    } else {
+      // The browser's clock can reach the estimated deadline just before the server.
+      timer = setTimeout(checkDeadline, 500);
     }
   }
 

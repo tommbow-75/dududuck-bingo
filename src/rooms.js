@@ -40,7 +40,7 @@ function orderedMembers(snapshot) {
   return members.sort((left, right) => left.joinedAt - right.joinedAt);
 }
 
-export function createRoomService(database, uid, writeOnline) {
+export function createRoomService(database, uid, { readRoomLifetime, writeOnline }) {
   const roomsRef = ref(database, "rooms");
   const subscriptions = new Map();
   let hostSession;
@@ -98,8 +98,8 @@ export function createRoomService(database, uid, writeOnline) {
     return trackSubscription(roomId, onValue(child(roomRef(roomId), path), onSnapshot, onError));
   }
 
-  function watchRoomLifetime(roomId, onClose, onError) {
-    trackSubscription(roomId, observeRoomLifetime(database, roomRef(roomId), onClose, onError));
+  function watchRoomLifetime(roomId, callbacks) {
+    trackSubscription(roomId, observeRoomLifetime(database, roomRef(roomId), () => readRoomLifetime(roomId), callbacks));
   }
 
   function stopWatchingRoom(roomId) {
