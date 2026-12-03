@@ -39,12 +39,21 @@ function onlineRoomAccess(config, user, useEmulator) {
       // The host identity is readable only while the room passes the server deadline.
       const [host, clock] = await Promise.all([
         fetch(roomResource(roomId, token, "/hostUid"), options),
-        fetch(roomResource(roomId, token, "/setup/hostActivity"), options),
+        fetch(roomResource(roomId, token, "/setup/hostActivity"), options).catch(() => null),
       ]);
-      if (!host.ok || !clock.ok || typeof await host.json() !== "string") return null;
-      return { hostActivity: await clock.json() };
+      if (host.status === 401 || host.status === 403) {
+        const { error } = await host.json();
+        if (typeof error === "string" && /permission[ _-]denied/i.test(error)) return { status: "closed" };
+      }
+      if (!host.ok) return { status: "unknown" };
+      const identity = await host.json();
+      if (identity === null) return { status: "closed" };
+      if (typeof identity !== "string" || !clock?.ok) return { status: "unknown" };
+      const hostActivity = await clock.json();
+      if (hostActivity !== null && typeof hostActivity !== "number") return { status: "unknown" };
+      return { status: "active", hostActivity };
     } catch {
-      return null;
+      return { status: "unknown" };
     } finally {
       clearTimeout(timeout);
       controller.abort();

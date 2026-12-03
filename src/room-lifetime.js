@@ -10,6 +10,7 @@ export function observeRoomLifetime(database, room, readCurrent, { onClose, onCh
   let closed = false;
   let stopped = false;
   let checking = false;
+  let awaitingServer = false;
 
   function remainingTime() {
     return (hostActivity ?? createdAt) + roomIdleLimit - (Date.now() + serverOffset);
@@ -25,7 +26,7 @@ export function observeRoomLifetime(database, room, readCurrent, { onClose, onCh
     if (checking || createdAt === undefined || hostActivity === undefined || serverOffset === undefined) return;
 
     const remaining = remainingTime();
-    if (remaining <= 0) {
+    if (awaitingServer || remaining <= 0) {
       void verifyDeadline();
     } else {
       onChecking(false);
@@ -35,23 +36,29 @@ export function observeRoomLifetime(database, room, readCurrent, { onClose, onCh
 
   async function verifyDeadline() {
     checking = true;
+    awaitingServer = true;
     onChecking(true);
     let current;
     try {
       current = await readCurrent();
     } catch {
-      current = null;
+      current = { status: "unknown" };
     }
     checking = false;
     if (stopped || closed) return;
-    if (!current) {
+    if (current.status === "closed") {
       close();
+      return;
+    }
+    if (current.status === "unknown") {
+      timer = setTimeout(checkDeadline, 1_000);
       return;
     }
     if (typeof current.hostActivity === "number" && current.hostActivity > (hostActivity ?? 0)) {
       hostActivity = current.hostActivity;
     }
     if (remainingTime() > 0) {
+      awaitingServer = false;
       checkDeadline();
     } else {
       // The browser's clock can reach the estimated deadline just before the server.

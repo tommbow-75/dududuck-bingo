@@ -46,7 +46,7 @@ test("房主手動關房後，房內玩家和掃描舊 QR Code 的人都看到�
   }
 });
 
-test("本地期限已到、伺服器已收到房主操作時，仍可留在原房間", async ({ page, browser, request }) => {
+test("本地期限已到時，暫時核對失敗會保持遮蔽並可恢復原房間", async ({ page, browser, request }) => {
   test.setTimeout(45_000);
   const link = await openRoom(page);
   const url = await link.getAttribute("href");
@@ -61,9 +61,9 @@ test("本地期限已到、伺服器已收到房主操作時，仍可留在原�
   try {
     let oldActivity;
     let delivered = false;
-    let deferredCheck;
+    const checks = [];
     const isActivityCheck = (url) => new URL(url).pathname.endsWith("/setup/hostActivity.json");
-    await viewer.route(isActivityCheck, (route) => { deferredCheck = route; });
+    await viewer.route(isActivityCheck, (route) => { checks.push(route); });
     await viewer.routeWebSocket(/^ws:\/\/127\.0\.0\.1:9000\//, (route) => {
       const remote = route.connectToServer();
       remote.onMessage((message) => {
@@ -85,10 +85,19 @@ test("本地期限已到、伺服器已收到房主操作時，仍可留在原�
     await page.getByRole("button", { name: "開放填格" }).click();
     await expect(page.getByText("已開放填格。", { exact: true })).toBeVisible();
 
-    await expect.poll(() => Boolean(deferredCheck), { timeout: 9_000 }).toBe(true);
+    await expect.poll(() => checks.length, { timeout: 9_000 }).toBe(1);
     await expect(viewer.getByRole("heading", { name: "同樂賓果" })).toBeHidden();
+    await checks[0].fulfill({
+      status: 503,
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: "暫時無法確認房間",
+    });
+    await expect.poll(() => checks.length, { timeout: 5_000 }).toBe(2);
+    await expect(viewer.getByText("正在確認房間是否有效…", { exact: true })).toBeVisible();
+    await expect(viewer.getByRole("heading", { name: "同樂賓果" })).toBeHidden();
+    await expect(viewer.getByRole("heading", { name: "房間已關閉" })).toHaveCount(0);
     const result = viewer.waitForResponse((response) => isActivityCheck(response.url()));
-    await deferredCheck.continue();
+    await checks[1].continue();
     const requested = await result;
     expect(requested.ok()).toBeTruthy();
     await expect(viewer.getByRole("heading", { name: "同樂賓果" })).toBeVisible();
