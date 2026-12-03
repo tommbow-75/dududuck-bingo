@@ -157,6 +157,7 @@ function showRoom(service, room) {
       <div class="round-calls" hidden></div>
       <div class="round-results"></div>
       <button class="next-round" type="button" hidden>準備下一局</button>
+      <p class="next-round-status feedback" role="status" hidden>連線廣播播完後即可準備下一局。</p>
     </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
@@ -219,14 +220,26 @@ function showRoom(service, room) {
   const roundRole = roundStatus.querySelector(".round-role");
   const hostConnection = roundStatus.querySelector(".host-connection");
   const nextRound = roundStatus.querySelector(".next-round");
+  const nextRoundStatus = roundStatus.querySelector(".next-round-status");
+  let announcementsPending = false;
+  let preparingNextRound = false;
+
+  function renderNextRound() {
+    nextRound.disabled = announcementsPending || preparingNextRound;
+    nextRoundStatus.hidden = nextRound.hidden || !announcementsPending;
+  }
+
   nextRound.addEventListener("click", async () => {
-    nextRound.disabled = true;
+    if (nextRound.hidden || nextRound.disabled) return;
+    preparingNextRound = true;
+    renderNextRound();
     try {
       await service.prepareNextRound(room.id, settings);
     } catch (error) {
       showRosterError(error);
     } finally {
-      nextRound.disabled = false;
+      preparingNextRound = false;
+      renderNextRound();
     }
   });
   const roundStart = room.isHost
@@ -245,7 +258,12 @@ function showRoom(service, room) {
   let firstWinners;
   let finish;
   let hostConnected;
-  const lineAnnouncements = showLineAnnouncements(roundStatus.querySelector(".line-marquee"), service, room, showRosterError);
+  const lineAnnouncements = showLineAnnouncements(
+    roundStatus.querySelector(".line-marquee"), service, room, showRosterError, (pending) => {
+      announcementsPending = pending;
+      renderNextRound();
+    },
+  );
   const roundResults = showRoundResults(roundStatus.querySelector(".round-results"));
   let roundCalls;
   roundCalls = showRoundCalls(roundStatus.querySelector(".round-calls"), service, room, messageFor, (value) => {

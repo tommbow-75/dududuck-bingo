@@ -54,7 +54,7 @@ function prepareSound() {
 
 const sound = prepareSound();
 
-export function showLineAnnouncements(panel, service, room, onError) {
+export function showLineAnnouncements(panel, service, room, onError, onPendingChange) {
   const enableSound = document.createElement("button");
   enableSound.type = "button";
   enableSound.textContent = "開啟音效";
@@ -70,7 +70,6 @@ export function showLineAnnouncements(panel, service, room, onError) {
   let revision;
   let mostRecentQueued = 0;
   let displayed = false;
-  let revealedAt = 0;
   let advanceTimer;
   const queue = [];
 
@@ -88,20 +87,15 @@ export function showLineAnnouncements(panel, service, room, onError) {
   }
 
   function advanceQueue() {
-    advanceTimer = undefined;
-    if (!panel.isConnected || queue.length === 0) return;
-
-    const remaining = revealedAt + marqueeDuration - performance.now();
-    if (remaining > 0) {
-      advanceTimer = setTimeout(advanceQueue, remaining);
-      return;
+    if (advanceTimer === undefined && panel.isConnected && queue.length > 0) {
+      showEvent(queue.shift());
+      sound.play();
+      advanceTimer = setTimeout(() => {
+        advanceTimer = undefined;
+        advanceQueue();
+      }, marqueeDuration);
     }
-
-    const next = queue.shift();
-    showEvent(next.event);
-    revealedAt = performance.now();
-    if (next.playSound) sound.play();
-    if (queue.length > 0) advanceTimer = setTimeout(advanceQueue, marqueeDuration);
+    onPendingChange(advanceTimer !== undefined || queue.length > 0);
   }
 
   function render() {
@@ -112,12 +106,14 @@ export function showLineAnnouncements(panel, service, room, onError) {
       advanceTimer = undefined;
       revision = nextRevision;
       mostRecentQueued = 0;
-      revealedAt = -marqueeDuration;
       displayed = false;
       queue.length = 0;
       panel.hidden = true;
     }
-    if (revision === undefined || !events) return;
+    if (revision === undefined || !events) {
+      onPendingChange(false);
+      return;
+    }
 
     const answersBySequence = new Map(calls.map(({ answerId, sequence }) => [sequence, answerId]));
     const confirmed = events.filter((event) =>
@@ -129,14 +125,14 @@ export function showLineAnnouncements(panel, service, room, onError) {
         latestHistory = event;
         continue;
       }
-      queue.push({ event, playSound: sound.isEnabled() });
+      queue.push(event);
     }
     const latest = confirmed.at(-1);
     if (latest) mostRecentQueued = Math.max(mostRecentQueued, latest.sequence);
     if (!displayed && latestHistory && queue.length === 0) {
       showEvent(latestHistory);
     }
-    if (advanceTimer === undefined && queue.length > 0) advanceQueue();
+    advanceQueue();
   }
 
   service.watchLineEvents(room.id, (value) => {

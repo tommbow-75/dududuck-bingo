@@ -34,7 +34,7 @@ test("同次叫號讓兩人連成一條時，全房收到同一則連線廣播",
   }
 });
 
-test("重整後可開啟音效，兩則連續廣播依序顯示及播放", async ({ page, browser }) => {
+test("續局等廣播播完，播放前開啟音效能聽到待播廣播", async ({ page, browser }) => {
   test.setTimeout(90_000);
   const player = await arrangeRoom(page, browser, { answerCount: 16 });
   try {
@@ -57,8 +57,6 @@ test("重整後可開啟音效，兩則連續廣播依序顯示及播放", async
     await expect(player.getByText("你正在參賽。")).toBeVisible();
     const enable = player.getByRole("button", { name: "開啟音效", exact: true });
     await expect(enable).toBeVisible();
-    await enable.click();
-    await expect(enable).toBeHidden();
     const marquee = player.getByRole("status", { name: "連線廣播" });
     const played = () => player.evaluate(() => window.playedLineSounds);
     expect(await played()).toBe(0);
@@ -69,13 +67,24 @@ test("重整後可開啟音效，兩則連續廣播依序顯示及播放", async
       await expect(player.getByText(`目前叫號：答案 ${answer}`, { exact: true })).toBeVisible();
       if (answer === 4) {
         await expect(marquee).toHaveText("阿寶新增 1 條線");
-        await expect.poll(played).toBe(1);
       }
     }
+    await page.getByRole("button", { name: "結束遊戲", exact: true }).click();
+    const nextRound = page.getByRole("button", { name: "準備下一局", exact: true });
+    await expect(nextRound).toBeDisabled();
+    await expect(page.getByText("連線廣播播完後即可準備下一局。")).toBeVisible();
+
     await expect(marquee).toHaveText("阿寶新增 1 條線");
-    expect(await played()).toBe(1);
+    expect(await played()).toBe(0);
+    await enable.click();
+    await expect(enable).toBeHidden();
+    expect(await played()).toBe(0);
     await expect(marquee).toHaveText("阿寶新增 2 條線", { timeout: 14_000 });
-    await expect.poll(played).toBe(2);
+    await expect.poll(played).toBe(1);
+    await expect(nextRound).toBeEnabled({ timeout: 14_000 });
+    await nextRound.click();
+    await expect(marquee).toBeHidden();
+    expect(await played()).toBe(1);
   } finally {
     await player.close();
   }
