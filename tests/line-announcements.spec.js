@@ -34,6 +34,53 @@ test("同次叫號讓兩人連成一條時，全房收到同一則連線廣播",
   }
 });
 
+test("重整後可開啟音效，兩則連續廣播依序顯示及播放", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const player = await arrangeRoom(page, browser, { answerCount: 16 });
+  try {
+    await player.addInitScript(() => {
+      window.playedLineSounds = 0;
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (...args) {
+        start.apply(this, args);
+        window.playedLineSounds += 1;
+      };
+    });
+    const board = [1, 2, 3, 4, 10, 5, 6, 7, 8, 11, 12, 13, 9, 14, 15, 16];
+    for (const [position, answer] of board.entries()) {
+      await placeAnswer(player, position + 1, `答案 ${answer}`);
+    }
+    await page.getByRole("button", { name: "開始遊戲", exact: true }).click();
+    await page.evaluate(() => { Math.random = () => 0; });
+
+    await player.reload();
+    await expect(player.getByText("你正在參賽。")).toBeVisible();
+    const enable = player.getByRole("button", { name: "開啟音效", exact: true });
+    await expect(enable).toBeVisible();
+    await enable.click();
+    await expect(enable).toBeHidden();
+    const marquee = player.getByRole("status", { name: "連線廣播" });
+    const played = () => player.evaluate(() => window.playedLineSounds);
+    expect(await played()).toBe(0);
+
+    const next = page.getByRole("button", { name: "下一個", exact: true });
+    for (let answer = 1; answer <= 10; answer += 1) {
+      await next.click();
+      await expect(player.getByText(`目前叫號：答案 ${answer}`, { exact: true })).toBeVisible();
+      if (answer === 4) {
+        await expect(marquee).toHaveText("阿寶新增 1 條線");
+        await expect.poll(played).toBe(1);
+      }
+    }
+    await expect(marquee).toHaveText("阿寶新增 1 條線");
+    expect(await played()).toBe(1);
+    await expect(marquee).toHaveText("阿寶新增 2 條線", { timeout: 14_000 });
+    await expect.poll(played).toBe(2);
+  } finally {
+    await player.close();
+  }
+});
+
 test("5×5 雙對角線合併廣播一次，後續新增橫直線各播放一次音效", async ({ page, browser }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {
@@ -75,17 +122,17 @@ test("5×5 雙對角線合併廣播一次，後續新增橫直線各播放一次
         await expect.poll(played).toBe(1);
       }
       if (answer === 12) {
-        await expect(marquee).toHaveText("阿寶新增 1 條線");
+        await expect(marquee).toHaveText("阿寶新增 1 條線", { timeout: 14_000 });
         await expect.poll(played).toBe(2);
       }
       if (answer === 15) {
-        await expect.poll(played).toBe(3);
+        await expect.poll(played, { timeout: 14_000 }).toBe(3);
       }
     }
 
     expect(await played()).toBe(3);
     await page.reload();
-    await expect(marquee).toHaveText("阿寶新增 1 條線");
+    await expect(marquee).toHaveText("阿寶新增 1 條線", { timeout: 15_000 });
     await page.getByText("叫號紀錄", { exact: true }).click();
     expect(await played()).toBe(0);
   } finally {

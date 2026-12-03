@@ -1,11 +1,25 @@
 import { bindSettingsFields, settingsFields } from "./game-setup.js";
 import { RoomError } from "./rooms.js";
 
-const storageKey = "dududuck-bingo:templates";
+const legacyKey = "dududuck-bingo:templates";
+const templateKey = "dududuck-bingo:template:";
 
 function readTemplates() {
-  const stored = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-  return Array.isArray(stored) ? stored : [];
+  const templates = new Map();
+  const previous = JSON.parse(localStorage.getItem(legacyKey) ?? "[]");
+  if (Array.isArray(previous)) {
+    for (const [index, template] of previous.entries()) {
+      templates.set(`legacy:${index}`, template);
+    }
+  }
+
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(templateKey)) {
+      const template = JSON.parse(localStorage.getItem(key));
+      if (template) templates.set(key, template);
+    }
+  }
+  return templates;
 }
 
 export function showLocalTemplates(panel, messageFor) {
@@ -28,12 +42,12 @@ export function showLocalTemplates(panel, messageFor) {
   const form = panel.querySelector("form");
   const feedback = panel.querySelector("[role='status']");
   const settings = bindSettingsFields(form);
-  let templates = [];
+  let templates = new Map();
 
   function renderOptions(selected = "") {
     select.replaceChildren(
       new Option("不套用模板", ""),
-      ...templates.map(({ name }, index) => new Option(name, String(index))),
+      ...Array.from(templates, ([key, { name }]) => new Option(name, key)),
     );
     select.value = selected;
   }
@@ -60,13 +74,15 @@ export function showLocalTemplates(panel, messageFor) {
     try {
       const name = form.elements.templateName.value.normalize("NFC").trim();
       if (!name) throw new RoomError("請輸入模板名稱。");
-      if (templates.some((template) => template.name === name)) {
+      templates = readTemplates();
+      if (Array.from(templates.values()).some((template) => template.name === name)) {
         throw new RoomError("這個模板名稱已存在。");
       }
-      const saved = [...templates, { name, settings: settings.read() }];
-      localStorage.setItem(storageKey, JSON.stringify(saved));
-      templates = saved;
-      renderOptions(String(templates.length - 1));
+      const key = templateKey + crypto.randomUUID();
+      const template = { name, settings: settings.read() };
+      localStorage.setItem(key, JSON.stringify(template));
+      templates.set(key, template);
+      renderOptions(key);
       form.reset();
       settings.fill();
       showForm(false);
@@ -78,5 +94,5 @@ export function showLocalTemplates(panel, messageFor) {
     }
   });
 
-  return () => templates[select.value]?.settings;
+  return () => templates.get(select.value)?.settings;
 }

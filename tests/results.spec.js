@@ -50,7 +50,7 @@ test("同次達標者並列獲勝，續玩後成績依最後連線數與入房�
     await pick.selectOption({ label: "答案 8" });
     await publish.click();
     await expect(third.getByRole("status", { name: "連線廣播" }))
-      .toContainText("小夏新增 1 條線");
+      .toContainText("小夏新增 1 條線", { timeout: 14_000 });
     await finish.click();
 
     const spectator = await joinRoom(browser, url, "小花");
