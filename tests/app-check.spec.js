@@ -95,6 +95,11 @@ test("App Check 拒絕驗證時停止初始化並顯示稍候重試", async ({ p
     await expect(page.getByRole("status")).toHaveText("網站驗證暫時無法完成，請稍候再試。");
     await expect(page.getByRole("button", { name: "建立房間" })).toHaveCount(0);
     expect(attempts).toBe(2);
+    await page.clock.install();
+    await page.evaluate(() => { window.dispatchEvent(new Event("online")); });
+    await page.clock.fastForward(35_000);
+    await expect(page.getByRole("status")).toHaveText("網站驗證暫時無法完成，請稍候再試。");
+    expect(attempts).toBe(2);
   } finally {
     await new Promise((resolve) => server.httpServer.close(resolve));
   }

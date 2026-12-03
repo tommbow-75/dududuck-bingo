@@ -463,10 +463,11 @@ function observeConnection(database) {
 const startupRetry = createRetrySchedule("startup");
 let starting = false;
 let started = false;
+let startupHalted = false;
 let startupTimer;
 
 async function startApp() {
-  if (starting || started) return;
+  if (starting || started || startupHalted) return;
   clearTimeout(startupTimer);
   if (startupRetry.remaining() > 0) {
     const status = app.querySelector("[role='status']");
@@ -491,6 +492,7 @@ async function startApp() {
 
 function showStartupError(error) {
   if (error instanceof ClosedRoomError) {
+    startupHalted = true;
     startupRetry.reset();
     showClosedRoom();
     return;
@@ -498,7 +500,11 @@ function showStartupError(error) {
   const status = app.querySelector("[role='status']") ?? document.createElement("p");
   if (!status.isConnected) app.append(status);
   status.textContent = messageFor(error);
-  if (error instanceof FirebaseConfigError || /AppProtection|app-check|permission|unauthorized/i.test(`${error.code ?? ""} ${error.constructor?.name ?? ""}`)) return;
+  if (error instanceof FirebaseConfigError || error instanceof AppProtectionError || /app-check|permission|unauthorized/i.test(error.code ?? "")) {
+    startupHalted = true;
+    clearTimeout(startupTimer);
+    return;
+  }
   const delay = startupRetry.defer();
   app.querySelector(".startup-retry")?.remove();
   const button = document.createElement("button");
