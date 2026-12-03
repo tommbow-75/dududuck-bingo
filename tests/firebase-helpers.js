@@ -9,8 +9,26 @@ export async function signIn(request) {
   return response.json();
 }
 
+export async function signInApprovedHost(request, approved = true) {
+  const email = `host-${crypto.randomUUID()}@example.test`;
+  const response = await request.post(
+    "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo-dududuck-bingo",
+    { data: { requestUri: "http://localhost", postBody: new URLSearchParams({ providerId: "google.com", id_token: JSON.stringify({ sub: email, email, email_verified: true }) }).toString(), returnSecureToken: true } },
+  );
+  expect(response.ok()).toBeTruthy();
+  const account = await response.json();
+  if (approved) {
+    const result = await request.put(`http://127.0.0.1:9000/approvedHosts/${account.localId}.json`, {
+      params: { ns: "demo-dududuck-bingo-default-rtdb" },
+      headers: { Authorization: "Bearer owner" }, data: true,
+    });
+    expect(result.ok()).toBeTruthy();
+  }
+  return { ...account, email };
+}
+
 export async function createArrangingRoom(request, answerCount = 16) {
-  const [host, player] = await Promise.all([signIn(request), signIn(request)]);
+  const [host, player] = await Promise.all([signInApprovedHost(request), signIn(request)]);
   const roomId = crypto.randomUUID().replaceAll("-", "").slice(0, 20);
   const roomUrl = `http://127.0.0.1:9000/rooms/${roomId}`;
   const options = (session, data) => ({

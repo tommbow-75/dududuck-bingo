@@ -80,6 +80,11 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     };
   }
 
+  async function canCreateRoom() {
+    const approval = await get(ref(database, `approvedHosts/${uid}`));
+    return approval.val() === true;
+  }
+
   async function createRoom(initialSettings) {
     const target = push(roomsRef);
     const draft = initialSettings ? setupData(initialSettings, "draft") : {};
@@ -518,7 +523,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
   }
 
   return {
-    createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, setPlacementQuota, watchSetup, watchAnswers,
+    canCreateRoom, createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, setPlacementQuota, watchSetup, watchAnswers,
     closeRoom, watchRoomLifetime, stopWatchingRoom,
     connectHost, watchHostPresence,
     resizeBoard, saveBoardCell, watchOwnBoard, watchBoards,
