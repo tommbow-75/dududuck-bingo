@@ -1,5 +1,6 @@
 import { child, onValue, ref } from "firebase/database";
 import { createRetrySchedule } from "./retry-schedule.js";
+import { AppProtectionError } from "./app-check.js";
 
 const roomIdleLimit = 3 * 60 * 60 * 1000;
 
@@ -26,13 +27,14 @@ export function observeRoomLifetime(database, room, readCurrent, { onClose, onCh
   }
 
   function checkDeadline() {
-    clearTimeout(timer);
     if (stopped || closed) return;
     if (createdAt === null) {
       close();
       return;
     }
-    if (checking || denied || createdAt === undefined || hostActivity === undefined || serverOffset === undefined) return;
+    if (denied) return;
+    clearTimeout(timer);
+    if (checking || createdAt === undefined || hostActivity === undefined || serverOffset === undefined) return;
 
     const remaining = remainingTime();
     if (awaitingServer || remaining <= 0) {
@@ -57,7 +59,8 @@ export function observeRoomLifetime(database, room, readCurrent, { onClose, onCh
     try {
       current = await readCurrent();
     } catch (error) {
-      if (/AppProtection|app-check|permission|unauthorized/i.test(`${error.code ?? ""} ${error.constructor?.name ?? ""}`)) {
+      if (stopped || closed) return;
+      if (error instanceof AppProtectionError || /app-check|permission|unauthorized/i.test(error.code ?? "")) {
         denied = true;
         onError(error);
         onChecking(true, { denied: true });

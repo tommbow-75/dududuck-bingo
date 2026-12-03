@@ -23,6 +23,57 @@ function adminRoom(request, url) {
   const options = { headers: { Authorization: "Bearer owner" }, params: { ns: "demo-dududuck-bingo-default-rtdb" } };
   return { patch: (data) => request.patch(`http://127.0.0.1:9000/rooms/${roomId}.json`, { ...options, data }) };
 }
+
+test("驗證拒絕後的頁面事件不會取消人工重試冷卻", async ({ page, browser, request }) => {
+  test.setTimeout(60_000);
+  const link = await openRoom(page);
+  const url = await link.getAttribute("href");
+  await page.getByLabel("答案清單", { exact: true }).fill(
+    Array.from({ length: 16 }, (_, index) => `答案 ${index + 1}`).join("\n"),
+  );
+  await page.getByRole("button", { name: "儲存設定" }).click();
+  const viewer = await browser.newPage(devices["Pixel 7"]);
+  let delivered = false;
+  let oldActivity;
+  let deny = true;
+  try {
+    await viewer.clock.install();
+    await viewer.route((url) => new URL(url).pathname.endsWith("/hostUid.json"), (route) => {
+      if (deny) return route.fulfill({ status: 401, json: { error: "Invalid App Check token" }, headers: { "Access-Control-Allow-Origin": "*" } });
+      return route.continue();
+    });
+    await viewer.routeWebSocket(/^ws:\/\/127\.0\.0\.1:9000\//, (route) => {
+      const remote = route.connectToServer();
+      remote.onMessage((message) => {
+        if (delivered) return;
+        route.send(message);
+        if (typeof message === "string" && oldActivity && message.includes(String(oldActivity))) delivered = true;
+      });
+    });
+    await viewer.goto(url);
+    await viewer.getByLabel("暱稱").fill("重試玩家");
+    await viewer.getByRole("button", { name: "加入房間" }).click();
+    await expect(viewer.getByText("房主正在準備遊戲。", { exact: true })).toBeVisible();
+    oldActivity = Date.now() - idleLimit + 3_000;
+    await adminRoom(request, url).patch({ "setup/hostActivity": oldActivity });
+    await expect.poll(() => delivered).toBe(true);
+    await page.getByRole("button", { name: "開放填格" }).click();
+    await viewer.clock.fastForward(5_000);
+    await expect(viewer.getByText("驗證未通過，請確認權限後重新進房。", { exact: true })).toBeVisible();
+    await viewer.evaluate(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("online"));
+    });
+    await viewer.clock.fastForward(31_000);
+    const retry = viewer.getByRole("button", { name: "再試一次", exact: true });
+    await expect(retry).toBeEnabled();
+    deny = false;
+    await retry.click();
+    await expect(viewer.getByRole("heading", { name: "同樂賓果" })).toBeVisible();
+  } finally {
+    await viewer.context().close();
+  }
+});
 test("期限核對失敗會顯示重試冷卻並以退避間隔接續", async ({ page, browser, request }) => {
   test.setTimeout(45_000);
   const link = await openRoom(page);
