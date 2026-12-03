@@ -1,0 +1,133 @@
+export function filledCells(config, board) {
+  if (board?.revision !== (config.boardRevision ?? 0)) return 0;
+  return Object.values(board.cells ?? {}).filter((answer) => typeof answer === "string").length;
+}
+
+export function hasCompleteBoard(config, board) {
+  return filledCells(config, board) === config.boardSize ** 2;
+}
+
+export function showPlayerBoard(panel, service, room, messageFor, onRole) {
+  panel.innerHTML = `
+    <h2>我的棋盤</h2>
+    <p class="board-progress"></p>
+    <div class="board-grid"></div>
+    <div class="board-choice" hidden>
+      <label for="board-answer">選擇答案</label>
+      <select id="board-answer"></select>
+    </div>
+    <p role="status" class="feedback"></p>
+  `;
+
+  const progress = panel.querySelector(".board-progress");
+  const grid = panel.querySelector(".board-grid");
+  const choice = panel.querySelector(".board-choice");
+  const answerSelect = choice.querySelector("select");
+  const feedback = panel.querySelector("[role='status']");
+  let config;
+  let answers;
+  let board;
+  let calledAnswers = new Set();
+  let cellButtons = [];
+  let selectedCell = null;
+  let saving = false;
+
+  function cellsForRevision() {
+    return board?.revision === (config.boardRevision ?? 0) ? board.cells ?? {} : {};
+  }
+
+  function render() {
+    const locked = config?.phase === "playing";
+    const eligible = !room.isHost || config?.hostParticipates === true;
+    const participates = locked && eligible && board !== undefined && hasCompleteBoard(config, board);
+    onRole(locked && eligible && board !== undefined ? participates : null);
+    panel.hidden = !eligible || (config?.phase !== "arranging" && !participates)
+      || !answers || board === undefined;
+    if (panel.hidden) return;
+
+    const cellCount = config.boardSize ** 2;
+    if (cellButtons.length !== cellCount) {
+      grid.style.setProperty("--board-size", config.boardSize);
+      cellButtons = Array.from({ length: cellCount }, (_, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.addEventListener("click", () => {
+          selectedCell = index;
+          feedback.textContent = "";
+          render();
+          answerSelect.focus();
+        });
+        return button;
+      });
+      grid.replaceChildren(...cellButtons);
+    }
+
+    const cells = cellsForRevision();
+    progress.textContent = locked
+      ? "棋盤已鎖定。"
+      : `已填 ${filledCells(config, board)} / ${cellCount} 格`;
+    for (const [index, button] of cellButtons.entries()) {
+      const answer = answers[cells[index]];
+      const marked = locked && calledAnswers.has(cells[index]);
+      button.textContent = marked ? `${answer} ✓` : answer ?? String(index + 1);
+      button.classList.toggle("is-called", marked);
+      button.setAttribute(
+        "aria-label",
+        `第 ${index + 1} 格：${answer ?? "空白"}${marked ? "（已標記）" : ""}`,
+      );
+      button.setAttribute("aria-pressed", String(!locked && index === selectedCell));
+      button.disabled = saving || locked;
+    }
+
+    choice.hidden = selectedCell === null || locked;
+    if (choice.hidden) return;
+
+    const currentAnswer = cells[selectedCell] ?? "";
+    const usedAnswers = new Set(Object.values(cells));
+    const options = answers.map((answer, index) => {
+      const value = String(index);
+      const option = new Option(answer, value);
+      option.disabled = usedAnswers.has(value) && value !== currentAnswer;
+      return option;
+    });
+
+    answerSelect.replaceChildren(new Option("清除這格", ""), ...options);
+    answerSelect.value = currentAnswer;
+    answerSelect.disabled = saving;
+  }
+
+  answerSelect.addEventListener("change", async () => {
+    if (config?.phase !== "arranging" || selectedCell === null) return;
+    const cell = selectedCell;
+    const answer = answerSelect.value;
+
+    saving = true;
+    feedback.textContent = "";
+    render();
+    try {
+      await service.saveBoardCell(room.id, config.boardRevision ?? 0, cell, answer);
+    } catch (error) {
+      feedback.textContent = messageFor(error);
+    } finally {
+      saving = false;
+      render();
+    }
+  });
+
+  service.watchOwnBoard(room.id, (value) => {
+    board = value;
+    render();
+  }, (error) => {
+    feedback.textContent = messageFor(error);
+  });
+
+  return (nextConfig, nextAnswers, calls) => {
+    if ((config?.boardRevision ?? 0) !== (nextConfig?.boardRevision ?? 0)) {
+      selectedCell = null;
+    }
+    config = nextConfig;
+    answers = nextAnswers;
+    calledAnswers = new Set(calls.map(({ answerId }) => answerId));
+    render();
+  };
+}

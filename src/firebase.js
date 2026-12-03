@@ -1,0 +1,142 @@
+import { initializeApp } from "firebase/app";
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  connectAuthEmulator,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  signInAnonymously,
+} from "firebase/auth";
+import { connectDatabaseEmulator, getDatabase } from "firebase/database";
+
+const demoProjectId = "demo-dududuck-bingo";
+
+export class FirebaseConfigError extends Error {}
+
+function onlineRoomAccess(config, user, useEmulator) {
+  const configuredUrl = new URL(config.databaseURL);
+  const origin = useEmulator ? "http://127.0.0.1:9000" : configuredUrl.origin;
+  const namespace = configuredUrl.hostname.split(".")[0];
+
+  function roomResource(roomId, token, path = "") {
+    const url = new URL(`/rooms/${roomId}${path}.json`, origin);
+    url.searchParams.set("auth", token);
+    if (useEmulator) url.searchParams.set("ns", namespace);
+    return url;
+  }
+
+  async function readRoomLifetime(roomId) {
+    const token = await user.getIdToken();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5_000);
+    const options = {
+      cache: "no-store",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: controller.signal,
+    };
+    try {
+      // The host identity is readable only while the room passes the server deadline.
+      const [host, clock] = await Promise.all([
+        fetch(roomResource(roomId, token, "/hostUid"), options),
+        fetch(roomResource(roomId, token, "/setup/hostActivity"), options).catch(() => null),
+      ]);
+      if (host.status === 401 || host.status === 403) {
+        const { error } = await host.json();
+        if (typeof error === "string" && /permission[ _-]denied/i.test(error)) return { status: "closed" };
+      }
+      if (!host.ok) return { status: "unknown" };
+      const identity = await host.json();
+      if (identity === null) return { status: "closed" };
+      if (typeof identity !== "string" || !clock?.ok) return { status: "unknown" };
+      const hostActivity = await clock.json();
+      if (hostActivity !== null && typeof hostActivity !== "number") return { status: "unknown" };
+      return { status: "active", hostActivity };
+    } catch {
+      return { status: "unknown" };
+    } finally {
+      clearTimeout(timeout);
+      controller.abort();
+    }
+  }
+
+  async function writeOnline(roomId, changes, checkConnection) {
+    const token = await user.getIdToken();
+    checkConnection();
+    const url = roomResource(roomId, token);
+
+    // Fetch sends the operation once and leaves no write in the SDK's offline queue.
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    window.addEventListener("offline", abort, { once: true });
+    let response;
+    try {
+      response = await fetch(url, {
+        method: changes === null ? "PUT" : "PATCH",
+        body: JSON.stringify(changes === null ? { closed: true } : changes),
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal: controller.signal,
+      });
+    } catch {
+      throw new Error("無法確認房間最新進度。");
+    } finally {
+      window.removeEventListener("offline", abort);
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw Object.assign(new Error("無法變更房間的遊戲進度。"), { code: "permission_denied" });
+    }
+    if (!response.ok) throw new Error("無法確認房間最新進度。");
+  }
+
+  return { readRoomLifetime, writeOnline };
+}
+
+async function loadHostingConfig() {
+  const response = await fetch("/__/firebase/init.json");
+  if (!response.ok) {
+    throw new FirebaseConfigError("無法讀取 Firebase Hosting 設定。");
+  }
+  const config = await response.json();
+  const databaseURL = import.meta.env.VITE_FIREBASE_DATABASE_URL?.trim() || config.databaseURL;
+  const invalidUrl = "缺少有效的 Firebase Realtime Database 網址，請設定 VITE_FIREBASE_DATABASE_URL 後重新部署。";
+  let parsed;
+  try {
+    parsed = new URL(databaseURL);
+  } catch {
+    throw new FirebaseConfigError(invalidUrl);
+  }
+  if (parsed.protocol !== "https:") throw new FirebaseConfigError(invalidUrl);
+  return { ...config, databaseURL };
+}
+
+export async function connectFirebase() {
+  const useEmulator = import.meta.env.MODE === "emulator";
+  const config = useEmulator
+    ? {
+        apiKey: "demo-dududuck-bingo",
+        projectId: demoProjectId,
+        databaseURL: `https://${demoProjectId}-default-rtdb.firebaseio.com`,
+      }
+    : await loadHostingConfig();
+
+  const app = initializeApp(config);
+  const auth = initializeAuth(app, {
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+  });
+  const database = getDatabase(app);
+
+  if (useEmulator) {
+    connectAuthEmulator(auth, "http://127.0.0.1:9099", {
+      disableWarnings: true,
+    });
+    connectDatabaseEmulator(database, "127.0.0.1", 9000);
+  }
+
+  await auth.authStateReady();
+  const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
+
+  return { database, user, ...onlineRoomAccess(config, user, useEmulator) };
+}

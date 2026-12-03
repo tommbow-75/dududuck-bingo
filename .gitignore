@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-emulator/
+.env.local
+.env.*.local
+.firebase/
+firebase-debug*.log
+database-debug*.log
+playwright-report/
+test-results/
+.npm-cache/
