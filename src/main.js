@@ -161,7 +161,7 @@ function showRoom(service, room) {
       <a>房間加入網址</a>
       <button class="close-room" type="button" disabled>關閉房間</button>
       <dialog class="close-room-dialog" aria-label="關閉房間">
-        <p>關閉後會刪除遊戲資料。</p>
+        <p class="close-room-description">關閉後會刪除遊戲資料。</p>
         <form method="dialog">
           <button value="cancel">取消</button>
           <button value="confirm">確認關房</button>
@@ -201,6 +201,7 @@ function showRoom(service, room) {
   }
 
   const closeButton = app.querySelector(".close-room");
+  let lineRecords;
 
   if (room.isHost) {
     const share = app.querySelector(".share");
@@ -212,6 +213,9 @@ function showRoom(service, room) {
     share.hidden = false;
 
     closeButton.addEventListener("click", () => {
+      closeDialog.querySelector(".close-room-description").textContent = lineRecords?.hasUnexportedRecords()
+        ? "尚有未下載的連線紀錄，關閉後會刪除全部遊戲資料。可取消關房，先到成績畫面下載 CSV。"
+        : "關閉後會刪除遊戲資料。";
       closeDialog.returnValue = "";
       closeDialog.showModal();
     });
@@ -303,6 +307,7 @@ function showRoom(service, room) {
     const completed = finish && finish.revision === settings?.boardRevision ? finish : null;
     const sequence = calls.at(-1)?.sequence ?? 0;
     const showFinished = completed !== null && completed.sequence <= sequence;
+    lineRecords?.setFinished(showFinished);
     roundStatus.hidden = settings?.phase !== "playing";
     roundHeading.textContent = showFinished ? "遊戲已結束" : "遊戲進行中";
     roundRole.hidden = showFinished;
@@ -338,7 +343,7 @@ function showRoom(service, room) {
     rosterStatus.textContent = messageFor(error);
   }
 
-  showLineRecords(app.querySelector(".line-records"), service, room, showRosterError);
+  lineRecords = showLineRecords(app.querySelector(".line-records"), service, room, showRosterError);
 
   service.watchRoomLifetime(room.id, {
     onClose: closeRoomView,
@@ -389,8 +394,8 @@ function showRoom(service, room) {
 
 async function openApp() {
   const session = await connectFirebase();
-  const { database, user, readRoomLifetime, writeOnline } = session;
-  const service = createRoomService(database, user.uid, { readRoomLifetime, writeOnline });
+  const { database, user, readRoomLifetime, writeOnline, readLineRecords } = session;
+  const service = createRoomService(database, user.uid, { readRoomLifetime, writeOnline, readLineRecords });
   const roomId = new URLSearchParams(location.search).get("room");
 
   if (roomId === null) {

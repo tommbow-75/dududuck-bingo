@@ -40,7 +40,7 @@ function orderedMembers(snapshot) {
   return members.sort((left, right) => left.joinedAt - right.joinedAt || left.uid.localeCompare(right.uid, "en"));
 }
 
-export function createRoomService(database, uid, { readRoomLifetime, writeOnline }) {
+export function createRoomService(database, uid, { readRoomLifetime, writeOnline, readLineRecords }) {
   const roomsRef = ref(database, "rooms");
   const subscriptions = new Map();
   let hostSession;
@@ -488,22 +488,27 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     }
   }
 
-  function recordsFromSnapshot(snapshot) {
+  function orderedLineRecords(value) {
     const records = [];
-    snapshot.forEach((round) => round.forEach((player) => player.forEach((line) => {
-      records.push({ id: `${round.key}/${player.key}/${line.key}`, ...line.val() });
-    })));
+    for (const [round, players] of Object.entries(value ?? {})) {
+      for (const [player, lines] of Object.entries(players ?? {})) {
+        for (const [line, record] of Object.entries(lines ?? {})) {
+          records.push({ id: `${round}/${player}/${line}`, ...record });
+        }
+      }
+    }
     return records.sort((left, right) => left.roundNumber - right.roundNumber
       || left.sequence - right.sequence || left.playerUid.localeCompare(right.playerUid, "en")
       || left.lineId.localeCompare(right.lineId, "en"));
   }
 
   async function getLineRecords(roomId) {
-    return recordsFromSnapshot(await get(child(roomRef(roomId), "lineRecords")));
+    roomRef(roomId);
+    return orderedLineRecords(await readLineRecords(roomId));
   }
 
   function watchLineRecords(roomId, onRecords, onError) {
-    return watch(roomId, "lineRecords", (snapshot) => onRecords(recordsFromSnapshot(snapshot)), onError);
+    return watch(roomId, "lineRecords", (snapshot) => onRecords(orderedLineRecords(snapshot.val())), onError);
   }
 
   function watchSetup(roomId, onSetup, onError) {
