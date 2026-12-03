@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { initializeAppProtection } from "./app-check.js";
+import { AppProtectionError, initializeAppProtection } from "./app-check.js";
 import {
   browserLocalPersistence,
   browserSessionPersistence,
@@ -50,6 +50,7 @@ function onlineRoomAccess(config, user, useEmulator, requestHeaders) {
       if (host.status === 401 || host.status === 403) {
         const { error } = await host.json();
         if (typeof error === "string" && /permission[ _-]denied/i.test(error)) return { status: "closed" };
+        throw new AppProtectionError("網站驗證或登入權限未通過，請確認後再試。");
       }
       if (!host.ok) return { status: "unknown" };
       const identity = await host.json();
@@ -58,7 +59,8 @@ function onlineRoomAccess(config, user, useEmulator, requestHeaders) {
       const hostActivity = await clock.json();
       if (hostActivity !== null && typeof hostActivity !== "number") return { status: "unknown" };
       return { status: "active", hostActivity };
-    } catch {
+    } catch (error) {
+      if (error instanceof AppProtectionError) throw error;
       return { status: "unknown" };
     } finally {
       clearTimeout(timeout);
@@ -136,7 +138,18 @@ async function loadHostingConfig() {
   return { ...config, databaseURL };
 }
 
-export async function connectFirebase() {
+let connectionPromise;
+let runtime;
+
+export function connectFirebase() {
+  connectionPromise ??= initializeFirebase().catch((error) => {
+    connectionPromise = undefined;
+    throw error;
+  });
+  return connectionPromise;
+}
+
+async function createRuntime() {
   const useEmulator = import.meta.env.MODE === "emulator";
   const config = useEmulator
     ? {
@@ -168,6 +181,13 @@ export async function connectFirebase() {
       connectDatabaseEmulator(database, "127.0.0.1", 9000);
     }
   }
+
+  return { config, useEmulator, playerHeaders, hostHeaders, playerAuth, hostAuth, playerDatabase, hostDatabase };
+}
+
+async function initializeFirebase() {
+  runtime ??= await createRuntime();
+  const { config, useEmulator, playerHeaders, hostHeaders, playerAuth, hostAuth, playerDatabase, hostDatabase } = runtime;
 
   await Promise.all([playerAuth.authStateReady(), hostAuth.authStateReady()]);
   const player = playerAuth.currentUser ?? (await signInAnonymously(playerAuth)).user;
