@@ -1,5 +1,22 @@
 import { devices, expect, test } from "@playwright/test";
 import { openRoom } from "./room-helpers.js";
+
+test("初次連線未完成時，重新整理沿用瀏覽器的重試冷卻", async ({ page }) => {
+  test.setTimeout(60_000);
+  const attempts = [];
+  await page.route("**/accounts:signUp?**", (route) => { attempts.push(Date.now()); });
+  await page.goto("/");
+  await expect.poll(() => attempts.length).toBe(1);
+  await page.reload();
+  await expect(page.getByText("正在等待重新連線，請保持此頁。", { exact: true })).toBeVisible();
+  await expect.poll(() => attempts.length, { timeout: 5_000 }).toBe(2);
+  expect(attempts[1] - attempts[0]).toBeGreaterThanOrEqual(650);
+  const reloadedAt = Date.now();
+  await page.reload();
+  await expect.poll(() => attempts.length, { timeout: 35_000 }).toBe(3);
+  expect(attempts[2] - reloadedAt).toBeGreaterThanOrEqual(1_200);
+});
+
 const idleLimit = 3 * 60 * 60 * 1000;
 function adminRoom(request, url) {
   const roomId = new URL(url).searchParams.get("room");

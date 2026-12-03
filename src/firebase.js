@@ -1,4 +1,5 @@
 import { initializeApp } from "firebase/app";
+import { AppProtectionError, initializeAppProtection } from "./app-check.js";
 import {
   browserLocalPersistence,
   browserSessionPersistence,
@@ -16,7 +17,7 @@ const demoProjectId = "demo-dududuck-bingo";
 
 export class FirebaseConfigError extends Error {}
 
-function onlineRoomAccess(config, user, useEmulator) {
+function onlineRoomAccess(config, user, useEmulator, requestHeaders) {
   const configuredUrl = new URL(config.databaseURL);
   const origin = useEmulator ? "http://127.0.0.1:9000" : configuredUrl.origin;
   const namespace = configuredUrl.hostname.split(".")[0];
@@ -30,9 +31,11 @@ function onlineRoomAccess(config, user, useEmulator) {
 
   async function readRoomLifetime(roomId) {
     const token = await user.getIdToken();
+    const protectionHeaders = await requestHeaders();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5_000);
     const options = {
+      headers: protectionHeaders,
       cache: "no-store",
       redirect: "error",
       referrerPolicy: "no-referrer",
@@ -47,6 +50,7 @@ function onlineRoomAccess(config, user, useEmulator) {
       if (host.status === 401 || host.status === 403) {
         const { error } = await host.json();
         if (typeof error === "string" && /permission[ _-]denied/i.test(error)) return { status: "closed" };
+        throw new AppProtectionError("網站驗證或登入權限未通過，請確認後再試。");
       }
       if (!host.ok) return { status: "unknown" };
       const identity = await host.json();
@@ -55,7 +59,8 @@ function onlineRoomAccess(config, user, useEmulator) {
       const hostActivity = await clock.json();
       if (hostActivity !== null && typeof hostActivity !== "number") return { status: "unknown" };
       return { status: "active", hostActivity };
-    } catch {
+    } catch (error) {
+      if (error instanceof AppProtectionError) throw error;
       return { status: "unknown" };
     } finally {
       clearTimeout(timeout);
@@ -65,6 +70,7 @@ function onlineRoomAccess(config, user, useEmulator) {
 
   async function writeOnline(roomId, changes, checkConnection) {
     const token = await user.getIdToken();
+    const protectionHeaders = await requestHeaders();
     checkConnection();
     const url = roomResource(roomId, token);
 
@@ -77,7 +83,7 @@ function onlineRoomAccess(config, user, useEmulator) {
       response = await fetch(url, {
         method: changes === null ? "PUT" : "PATCH",
         body: JSON.stringify(changes === null ? { closed: true } : changes),
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...protectionHeaders },
         cache: "no-store",
         redirect: "error",
         referrerPolicy: "no-referrer",
@@ -115,12 +121,24 @@ async function loadHostingConfig() {
   return { ...config, databaseURL };
 }
 
-export async function connectFirebase() {
+let connectionPromise;
+let runtime;
+
+export function connectFirebase() {
+  connectionPromise ??= initializeFirebase().catch((error) => {
+    connectionPromise = undefined;
+    throw error;
+  });
+  return connectionPromise;
+}
+
+async function createRuntime() {
   const useEmulator = import.meta.env.MODE === "emulator";
   const config = useEmulator
     ? {
         apiKey: "demo-dududuck-bingo",
         projectId: demoProjectId,
+        appId: "1:123456789:web:bingo-emulator",
         authDomain: `${demoProjectId}.firebaseapp.com`,
         databaseURL: `https://${demoProjectId}-default-rtdb.firebaseio.com`,
       }
@@ -128,6 +146,10 @@ export async function connectFirebase() {
 
   const playerApp = initializeApp(config);
   const hostApp = initializeApp(config, "host");
+  const [playerHeaders, hostHeaders] = await Promise.all([
+    initializeAppProtection(playerApp, { useEmulator }),
+    initializeAppProtection(hostApp, { useEmulator }),
+  ]);
   const persistence = [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence];
   const playerAuth = initializeAuth(playerApp, { persistence });
   const hostAuth = initializeAuth(hostApp, { persistence });
@@ -142,6 +164,13 @@ export async function connectFirebase() {
       connectDatabaseEmulator(database, "127.0.0.1", 9000);
     }
   }
+
+  return { config, useEmulator, playerHeaders, hostHeaders, playerAuth, hostAuth, playerDatabase, hostDatabase };
+}
+
+async function initializeFirebase() {
+  runtime ??= await createRuntime();
+  const { config, useEmulator, playerHeaders, hostHeaders, playerAuth, hostAuth, playerDatabase, hostDatabase } = runtime;
 
   await Promise.all([playerAuth.authStateReady(), hostAuth.authStateReady()]);
   const player = playerAuth.currentUser ?? (await signInAnonymously(playerAuth)).user;
@@ -166,6 +195,6 @@ export async function connectFirebase() {
       provider.setCustomParameters({ prompt: "select_account" });
       return signInWithPopup(hostAuth, provider, browserPopupRedirectResolver);
     },
-    ...onlineRoomAccess(config, user, useEmulator),
+    ...onlineRoomAccess(config, user, useEmulator, useHost ? hostHeaders : playerHeaders),
   };
 }

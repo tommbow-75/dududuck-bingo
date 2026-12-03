@@ -1,9 +1,11 @@
 import QRCode from "qrcode";
 import { onValue, ref } from "firebase/database";
 import { createRetrySchedule } from "./retry-schedule.js";
+import { AppProtectionError } from "./app-check.js";
 import { connectFirebase, FirebaseConfigError } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
 import { showLineAnnouncements } from "./line-announcements.js";
+import { showLineRecords } from "./line-records.js";
 import { showLocalTemplates } from "./local-templates.js";
 import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
 import { showRoundCalls } from "./round-calls.js";
@@ -21,7 +23,7 @@ import "./styles.css";
 const app = document.querySelector("#app");
 
 function messageFor(error) {
-  return error instanceof RoomError || error instanceof FirebaseConfigError
+  return error instanceof RoomError || error instanceof FirebaseConfigError || error instanceof AppProtectionError
     ? error.message
     : "目前無法連線，請稍後再試。";
 }
@@ -202,6 +204,7 @@ function showRoom(service, room) {
     </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
+    <section class="line-records" aria-label="跨局連線紀錄" hidden></section>
   `;
 
   app.querySelector(".room-role").textContent = room.isHost
@@ -351,6 +354,8 @@ function showRoom(service, room) {
     rosterStatus.textContent = messageFor(error);
   }
 
+  showLineRecords(app.querySelector(".line-records"), service, room, showRosterError);
+
   service.watchRoomLifetime(room.id, {
     onClose: closeRoomView,
     onChecking: roomVerificationFeedback(),
@@ -457,10 +462,11 @@ function observeConnection(database) {
 
 const startupRetry = createRetrySchedule("startup");
 let starting = false;
+let started = false;
 let startupTimer;
 
 async function startApp() {
-  if (starting) return;
+  if (starting || started) return;
   clearTimeout(startupTimer);
   if (startupRetry.remaining() > 0) {
     const status = app.querySelector("[role='status']");
@@ -469,9 +475,12 @@ async function startApp() {
     return;
   }
   starting = true;
-  startupRetry.reserve();
+  startupRetry.defer();
+  const status = app.querySelector("[role='status']");
+  if (status) status.textContent = "正在連線，請保持此頁，稍後會自動接續。";
   try {
     await openApp();
+    started = true;
     startupRetry.reset();
   } catch (error) {
     showStartupError(error);
@@ -491,12 +500,17 @@ function showStartupError(error) {
   status.textContent = messageFor(error);
   if (error instanceof FirebaseConfigError || /AppProtection|app-check|permission|unauthorized/i.test(`${error.code ?? ""} ${error.constructor?.name ?? ""}`)) return;
   const delay = startupRetry.defer();
+  app.querySelector(".startup-retry")?.remove();
   const button = document.createElement("button");
   button.type = "button";
+  button.className = "startup-retry";
   button.textContent = "重新連線";
   button.disabled = true;
   status.after(button);
-  startupTimer = setTimeout(() => { button.disabled = false; }, delay);
+  startupTimer = setTimeout(() => {
+    button.disabled = false;
+    void startApp();
+  }, delay);
   button.addEventListener("click", () => {
     button.remove();
     void startApp();
@@ -504,3 +518,4 @@ function showStartupError(error) {
 }
 
 void startApp();
+window.addEventListener("online", () => { void startApp(); });
