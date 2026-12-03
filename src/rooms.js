@@ -37,7 +37,7 @@ function orderedMembers(snapshot) {
   const members = Object.entries(snapshot.val() ?? {}).map(
     ([memberUid, member]) => ({ uid: memberUid, ...member }),
   );
-  return members.sort((left, right) => left.joinedAt - right.joinedAt);
+  return members.sort((left, right) => left.joinedAt - right.joinedAt || left.uid.localeCompare(right.uid, "en"));
 }
 
 export function createRoomService(database, uid, { readRoomLifetime, writeOnline }) {
@@ -277,16 +277,22 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     });
   }
 
-  function saveBoard(roomId, revision, cells) {
-    const filled = Object.entries(cells).filter(([, answer]) => typeof answer === "string");
-    const answerCells = Object.fromEntries(
-      filled.map(([cell, answer]) => [answer, cell]),
-    );
-    return set(child(roomRef(roomId), `boards/${uid}`), {
-      revision,
-      cells: Object.fromEntries(filled),
-      answerCells,
-    });
+  async function saveBoardCell(roomId, revision, cell, answer) {
+    const target = child(roomRef(roomId), `boards/${uid}`);
+    const result = await runTransaction(target, (board) => {
+      const position = String(cell);
+      const occupied = board?.answerCells?.[answer];
+      if ((board && board.revision !== revision) || (occupied !== undefined && occupied !== position)) return;
+
+      const cells = { ...board?.cells };
+      if (answer === "") delete cells[position];
+      else cells[position] = answer;
+      const answerCells = Object.fromEntries(
+        Object.entries(cells).map(([index, value]) => [value, index]),
+      );
+      return { revision, cells, answerCells };
+    }, { applyLocally: false });
+    if (!result.committed) throw new RoomError("這個答案已在其他格使用，或棋盤已更新，請重新選擇。");
   }
 
   function watchOwnBoard(roomId, onBoard, onError) {
@@ -488,7 +494,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, setPlacementQuota, watchSetup, watchAnswers,
     closeRoom, watchRoomLifetime, stopWatchingRoom,
     connectHost, watchHostPresence,
-    resizeBoard, saveBoard, watchOwnBoard, watchBoards,
+    resizeBoard, saveBoardCell, watchOwnBoard, watchBoards,
     startRound, setHostParticipation, publishCall, watchCalls, watchLineEvents,
     finishRound, prepareNextRound, watchFirstWinners, watchFinish,
   };

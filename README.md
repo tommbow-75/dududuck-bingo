@@ -23,6 +23,12 @@ npm run dev -- --mode emulator --host 127.0.0.1
 
 在 Firebase 專案啟用匿名登入及預設 Realtime Database，並設定 Hosting。網頁會讀取 Hosting 提供的 Firebase 設定。
 
+如果 Hosting 設定沒有提供 Realtime Database 網址，在建置前把 Firebase 主控台顯示的網址填入專案根目錄的 `.env.production.local`。此設定會優先使用。
+
+```dotenv
+VITE_FIREBASE_DATABASE_URL=https://YOUR_DATABASE_HOST
+```
+
 ```sh
 npm run build
 npx firebase deploy --only hosting,database --project YOUR_PROJECT_ID

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { devices, expect, test } from "@playwright/test";
 import { arrangeRoom, placeAnswer } from "./room-helpers.js";
 
 test("玩家可依自己的順序排格，房主即時看到棋盤完成狀況", async ({ page, browser }) => {
@@ -44,6 +44,38 @@ test("取消尺寸切換會保留棋盤，確認後清空並調整門檻", async
       .toHaveCount(25);
   } finally {
     await player.close();
+  }
+});
+
+test("同一玩家在兩個分頁填不同格時保留兩次變更", async ({ page, browser }) => {
+  const playerContext = await browser.newContext(devices["Pixel 7"]);
+  let sendSecondTabWrite;
+  try {
+    const player = await arrangeRoom(page, browser, { playerContext });
+    const secondTab = await playerContext.newPage();
+    // 延後送出第二個分頁的寫入，讓它比用來編輯的棋盤快照更晚抵達。
+    await secondTab.routeWebSocket(/127\.0\.0\.1:9000/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        if (!sendSecondTabWrite && typeof message === "string"
+          && message.includes("/boards/") && message.includes('"a":"p"')) {
+          sendSecondTabWrite = () => server.send(message);
+        } else {
+          server.send(message);
+        }
+      });
+    });
+    await secondTab.goto(player.url());
+    await secondTab.getByRole("button", { name: "第 2 格：空白" }).click();
+
+    await secondTab.getByLabel("選擇答案", { exact: true }).selectOption({ label: "答案 2" });
+    await expect.poll(() => typeof sendSecondTabWrite).toBe("function");
+    await placeAnswer(player, 1, "答案 1");
+    sendSecondTabWrite();
+    await expect(player.getByRole("button", { name: "第 2 格：答案 2" })).toBeVisible();
+    await expect(player.getByRole("button", { name: "第 1 格：答案 1" })).toBeVisible();
+  } finally {
+    await playerContext.close();
   }
 });
 
