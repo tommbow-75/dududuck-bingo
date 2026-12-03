@@ -33,3 +33,33 @@ VITE_FIREBASE_DATABASE_URL=https://YOUR_DATABASE_HOST
 npm run build
 npx firebase deploy --only hosting,database --project YOUR_PROJECT_ID
 ```
+
+## App Check
+
+正式版本在初始化 Firebase 讀寫前取得 App Check 驗證。SDK 會自動附上憑證，叫號、結算、關房及期限核對的 REST 請求也會以 `X-Firebase-AppCheck` 傳送最新憑證。驗證失敗會顯示提示並暫停請求。
+
+### 正式網站設定
+
+1. 在 Firebase 主控台確認專案使用 Spark。在 Google Cloud 的 reCAPTCHA Enterprise 建立 Web 類型的評分金鑰，填寫 Hosting 網域與實際使用的自訂網域。
+2. 在 Firebase 主控台的「Security → App Check」註冊同一個 Web 應用程式，選 reCAPTCHA Enterprise，填入網站金鑰。保持預設一小時 TTL 起步。
+3. 在 `.env.production.local` 加入公開設定，再重新建置及部署。網站金鑰會隨網頁發布。
+
+```dotenv
+VITE_FIREBASE_APPCHECK_SITE_KEY=YOUR_RECAPTCHA_ENTERPRISE_SITE_KEY
+```
+
+4. 確認 Hosting 的 Firebase 設定包含該 Web 應用程式的 `appId`。先在 App Check 指標觀察合法手機請求，逐一實測開房、入房、叫號、結算、續局與關房。
+5. 在 App Check 的 APIs 頁面啟用 Realtime Database 強制檢查。以無 App Check 憑證、無效憑證及合法網站各測一次，確認前兩者遭拒、合法網站可完成遊戲。觀察只註冊而尚未強制檢查時，Firebase 仍接受未驗證流量。
+6. 若正常手機遭拒，檢查網站網域、金鑰與 Web 應用程式是否對應，查看驗證指標。必要時暫停強制檢查、修正後再啟用，資料庫權限規則仍需保留。
+
+reCAPTCHA Enterprise 有每月免費評估額度，權杖更新也會使用評估。Spark 的風險分數選項較少，維持 Spark 即可使用建議的初始設定；需要付費功能時另行評估。參考 [官方設定步驟](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider) 與 [配額說明](https://firebase.google.com/docs/app-check)。
+
+### 本機驗證
+
+一般 `--mode emulator` 使用本機 Authentication、Realtime Database 模擬器，無須 App Check 憑證。App Check 專項測試以受控網路回應驗證接線與拒絕處理，模擬器無法證明正式強制檢查已生效。
+
+連接受控 Firebase 專案驗證 debug 憑證時，使用 `--mode appcheck-debug`，並在 `.env.appcheck-debug.local` 設定網站金鑰及必要資料庫網址。此模式只允許 loopback 網址。先在 Firebase App Check 註冊 debug 憑證，再於該本機頁面的瀏覽器工作階段設定 `sessionStorage` 的 `bingo:appcheck-debug-token`，值使用受控憑證，然後重新整理。CI 可在瀏覽器啟動腳本注入同一工作階段設定，憑證由秘密管理環境提供。
+
+除錯憑證應限制使用者並在測完後撤銷。Firebase SDK 在 debug 模式會將憑證顯示在瀏覽器 console，請將該測試階段的 console、追蹤與截圖視為含秘密的資料，避免公開或上傳。正式 build 不會讀取上述工作階段設定，遇到 Firebase 全域 debug 憑證時會停止啟動。正式部署使用一般 production build。
+
+本次本機驗收尚未連接正式 Firebase 專案。正式環境註冊、強制檢查與拒絕測試需在取得目標專案後完成並記錄結果。

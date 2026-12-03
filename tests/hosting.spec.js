@@ -6,6 +6,7 @@ test("Hosting 設定省略資料庫網址時仍能以部署環境指定網址開
   await build({
     configFile: false,
     define: {
+      "import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY": JSON.stringify("test-site-key"),
       "import.meta.env.VITE_FIREBASE_DATABASE_URL": JSON.stringify(
         "https://demo-dududuck-bingo-default-rtdb.firebaseio.com",
       ),
@@ -18,8 +19,27 @@ test("Hosting 設定省略資料庫網址時仍能以部署環境指定網址開
     preview: { host: "127.0.0.1", port: 0 },
   });
   try {
+    await page.addInitScript(() => {
+      let success;
+      self.grecaptcha = {
+        enterprise: {
+          ready: (callback) => callback(),
+          render: (element, options) => {
+            success = options.callback;
+            return 0;
+          },
+          execute: async () => {
+            success();
+            return "test-recaptcha-proof";
+          },
+        },
+      };
+    });
+    await page.route(/^https:\/\/(?:content-)?firebaseappcheck\.googleapis\.com\//, (route) => route.fulfill({
+      json: { token: "test-app-check-token", ttl: "3600s" },
+    }));
     await page.route("**/__/firebase/init.json", (route) => route.fulfill({
-      json: { projectId: "demo-dududuck-bingo", apiKey: "demo-dududuck-bingo" },
+      json: { projectId: "demo-dududuck-bingo", apiKey: "demo-dududuck-bingo", appId: "1:123456789:web:bingo" },
     }));
     await page.route(/^https:\/\/identitytoolkit\.googleapis\.com\/v1\/accounts:(signUp|lookup)\?/, async (route) => {
       const url = new URL(route.request().url());

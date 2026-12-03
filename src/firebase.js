@@ -1,4 +1,5 @@
 import { initializeApp } from "firebase/app";
+import { initializeAppProtection } from "./app-check.js";
 import {
   browserLocalPersistence,
   browserSessionPersistence,
@@ -13,7 +14,7 @@ const demoProjectId = "demo-dududuck-bingo";
 
 export class FirebaseConfigError extends Error {}
 
-function onlineRoomAccess(config, user, useEmulator) {
+function onlineRoomAccess(config, user, useEmulator, requestHeaders) {
   const configuredUrl = new URL(config.databaseURL);
   const origin = useEmulator ? "http://127.0.0.1:9000" : configuredUrl.origin;
   const namespace = configuredUrl.hostname.split(".")[0];
@@ -27,9 +28,11 @@ function onlineRoomAccess(config, user, useEmulator) {
 
   async function readRoomLifetime(roomId) {
     const token = await user.getIdToken();
+    const protectionHeaders = await requestHeaders();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5_000);
     const options = {
+      headers: protectionHeaders,
       cache: "no-store",
       redirect: "error",
       referrerPolicy: "no-referrer",
@@ -62,6 +65,7 @@ function onlineRoomAccess(config, user, useEmulator) {
 
   async function writeOnline(roomId, changes, checkConnection) {
     const token = await user.getIdToken();
+    const protectionHeaders = await requestHeaders();
     checkConnection();
     const url = roomResource(roomId, token);
 
@@ -74,7 +78,7 @@ function onlineRoomAccess(config, user, useEmulator) {
       response = await fetch(url, {
         method: changes === null ? "PUT" : "PATCH",
         body: JSON.stringify(changes === null ? { closed: true } : changes),
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...protectionHeaders },
         cache: "no-store",
         redirect: "error",
         referrerPolicy: "no-referrer",
@@ -118,11 +122,13 @@ export async function connectFirebase() {
     ? {
         apiKey: "demo-dududuck-bingo",
         projectId: demoProjectId,
+        appId: "1:123456789:web:bingo-emulator",
         databaseURL: `https://${demoProjectId}-default-rtdb.firebaseio.com`,
       }
     : await loadHostingConfig();
 
   const app = initializeApp(config);
+  const requestHeaders = await initializeAppProtection(app, { useEmulator });
   const auth = initializeAuth(app, {
     persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
   });
@@ -138,5 +144,5 @@ export async function connectFirebase() {
   await auth.authStateReady();
   const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
 
-  return { database, user, ...onlineRoomAccess(config, user, useEmulator) };
+  return { database, user, ...onlineRoomAccess(config, user, useEmulator, requestHeaders) };
 }
