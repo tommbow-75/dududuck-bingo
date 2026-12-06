@@ -351,7 +351,7 @@
 ## 遊戲結束後抽獎：訪談狀態
 
 - D36～D51 的功能決策已逐項確認，沒有待走訪的功能分支。
-- 完整規格見 [遊戲結束後抽獎](../.scratch/post-game-lottery/spec.md)。已依使用者的 to-spec 指示發布為 ready-for-agent，並建立 [功能總工單](../.scratch/post-game-lottery/issues/01-post-game-lottery.md)。目前尚未修改功能程式。
+- 完整規格見 [遊戲結束後抽獎](../.scratch/post-game-lottery/spec.md)。已依使用者的 to-spec 指示發布為 ready-for-agent，並建立 [功能總工單](../.scratch/post-game-lottery/issues/01-post-game-lottery.md)。功能實作與整合驗收已完成，結案及驗收紀錄見總工單。
 
 ## 抽獎一致性要求
 
