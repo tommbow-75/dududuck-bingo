@@ -1,7 +1,11 @@
 import QRCode from "qrcode";
+import { onValue, ref } from "firebase/database";
+import { createRetrySchedule } from "./retry-schedule.js";
+import { AppProtectionError } from "./app-check.js";
 import { connectFirebase, FirebaseConfigError } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
 import { showLineAnnouncements } from "./line-announcements.js";
+import { showLineRecords } from "./line-records.js";
 import { showLocalTemplates } from "./local-templates.js";
 import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
 import { showRoundCalls } from "./round-calls.js";
@@ -19,7 +23,7 @@ import "./styles.css";
 const app = document.querySelector("#app");
 
 function messageFor(error) {
-  return error instanceof RoomError || error instanceof FirebaseConfigError
+  return error instanceof RoomError || error instanceof FirebaseConfigError || error instanceof AppProtectionError
     ? error.message
     : "目前無法連線，請稍後再試。";
 }
@@ -43,23 +47,62 @@ function roomVerificationFeedback() {
   feedback.textContent = "正在確認房間是否有效…";
   feedback.hidden = true;
   app.append(feedback);
-  return (checking) => {
+  return (checking, state = {}) => {
+    feedback.replaceChildren();
+    const message = document.createElement("span");
+    message.textContent = state.offline ? "目前離線，請保持此頁，連線恢復後會自動接續。"
+      : state.denied ? "驗證未通過，請確認權限後重新進房。"
+      : state.waiting ? "連線暫時無法確認，等待重試，請保持此頁。" : "正在確認房間是否有效…";
+    feedback.append(message);
+    if (state.retry) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "再試一次";
+      button.disabled = state.disabled !== false;
+      button.addEventListener("click", state.retry, { once: true });
+      feedback.append(button);
+    }
     feedback.hidden = !checking;
     app.classList.toggle("checking-room", checking);
   };
 }
 
-function showHome(service) {
+function showHome(service, session) {
   app.innerHTML = `
     <h1>同樂賓果</h1>
-    <button class="create-room" type="button">建立房間</button>
+    <button class="host-login" type="button">Google 登入房主</button>
+    <p class="host-identity"></p>
+    <button class="create-room" type="button" disabled>建立房間</button>
     <p role="status" class="feedback"></p>
     <section class="local-templates" aria-label="本機模板"></section>
   `;
 
+  const login = app.querySelector(".host-login");
+  const identity = app.querySelector(".host-identity");
   const button = app.querySelector(".create-room");
   const status = app.querySelector("[role='status']");
   const selectedTemplate = showLocalTemplates(app.querySelector(".local-templates"), messageFor);
+  const googleUser = session.user.providerData.some(({ providerId }) => providerId === "google.com");
+  if (googleUser) {
+    identity.textContent = `房主帳號 ${session.user.email ?? ""}，UID ${session.user.uid}`;
+    login.textContent = "切換房主帳號";
+    service.canCreateRoom().then((allowed) => {
+      button.disabled = !allowed;
+      if (!allowed) status.textContent = "此帳號尚未獲准開房，請將 UID 提供給專案管理者。";
+    }).catch((error) => { status.textContent = messageFor(error); });
+  }
+  login.addEventListener("click", async () => {
+    login.disabled = true;
+    try {
+      await session.signInHost();
+      location.reload();
+    } catch (error) {
+      status.textContent = error.code === "auth/popup-blocked"
+        ? "瀏覽器封鎖登入視窗，請允許彈出視窗後再試。"
+        : "Google 登入未完成，請再試一次。";
+      login.disabled = false;
+    }
+  });
   button.addEventListener("click", async () => {
     button.disabled = true;
     status.textContent = "正在建立房間…";
@@ -134,7 +177,7 @@ function showRoom(service, room) {
       <a>房間加入網址</a>
       <button class="close-room" type="button" disabled>關閉房間</button>
       <dialog class="close-room-dialog" aria-label="關閉房間">
-        <p>關閉後會刪除遊戲資料。</p>
+        <p class="close-room-description">關閉後會刪除遊戲資料。</p>
         <form method="dialog">
           <button value="cancel">取消</button>
           <button value="confirm">確認關房</button>
@@ -161,6 +204,7 @@ function showRoom(service, room) {
     </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
+    <section class="line-records" aria-label="跨局連線紀錄" hidden></section>
   `;
 
   app.querySelector(".room-role").textContent = room.isHost
@@ -173,6 +217,7 @@ function showRoom(service, room) {
   }
 
   const closeButton = app.querySelector(".close-room");
+  let lineRecords;
 
   if (room.isHost) {
     const share = app.querySelector(".share");
@@ -184,6 +229,9 @@ function showRoom(service, room) {
     share.hidden = false;
 
     closeButton.addEventListener("click", () => {
+      closeDialog.querySelector(".close-room-description").textContent = lineRecords?.hasUnexportedRecords()
+        ? "尚有未下載的連線紀錄，關閉後會刪除全部遊戲資料。可取消關房，先到成績畫面下載 CSV。"
+        : "關閉後會刪除遊戲資料。";
       closeDialog.returnValue = "";
       closeDialog.showModal();
     });
@@ -275,6 +323,7 @@ function showRoom(service, room) {
     const completed = finish && finish.revision === settings?.boardRevision ? finish : null;
     const sequence = calls.at(-1)?.sequence ?? 0;
     const showFinished = completed !== null && completed.sequence <= sequence;
+    lineRecords?.setFinished(showFinished);
     roundStatus.hidden = settings?.phase !== "playing";
     roundHeading.textContent = showFinished ? "遊戲已結束" : "遊戲進行中";
     roundRole.hidden = showFinished;
@@ -309,6 +358,8 @@ function showRoom(service, room) {
   function showRosterError(error) {
     rosterStatus.textContent = messageFor(error);
   }
+
+  lineRecords = showLineRecords(app.querySelector(".line-records"), service, room, showRosterError);
 
   service.watchRoomLifetime(room.id, {
     onClose: closeRoomView,
@@ -358,12 +409,14 @@ function showRoom(service, room) {
 }
 
 async function openApp() {
-  const { database, user, readRoomLifetime, writeOnline } = await connectFirebase();
-  const service = createRoomService(database, user.uid, { readRoomLifetime, writeOnline });
+  const session = await connectFirebase();
+  const { database, user, readRoomLifetime, writeOnline, readLineRecords } = session;
+  observeConnection(database);
+  const service = createRoomService(database, user.uid, { readRoomLifetime, writeOnline, readLineRecords });
   const roomId = new URLSearchParams(location.search).get("room");
 
   if (roomId === null) {
-    showHome(service);
+    showHome(service, session);
     return;
   }
 
@@ -375,11 +428,105 @@ async function openApp() {
   }
 }
 
-openApp().catch((error) => {
+let connectionDatabase;
+
+function observeConnection(database) {
+  if (connectionDatabase === database) return;
+  connectionDatabase = database;
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  status.className = "connection-status";
+  app.before(status);
+  let connected = false;
+  let interrupted = false;
+  function render() {
+    if (connected && navigator.onLine) {
+      status.textContent = interrupted ? "連線已恢復。" : "";
+      status.hidden = !interrupted;
+    } else {
+      interrupted = true;
+      status.hidden = false;
+      status.textContent = navigator.onLine
+        ? "正在重新連線，請保持此頁。" : "目前離線，請保持此頁，連線恢復後會自動接續。";
+    }
+  }
+  const unsubscribe = onValue(ref(database, ".info/connected"), (snapshot) => {
+    connected = snapshot.val() === true;
+    render();
+  });
+  window.addEventListener("online", render);
+  window.addEventListener("offline", render);
+  window.addEventListener("pagehide", (event) => {
+    if (event.persisted) return;
+    unsubscribe();
+    window.removeEventListener("online", render);
+    window.removeEventListener("offline", render);
+    status.remove();
+  }, { once: true });
+}
+
+const startupRetry = createRetrySchedule("startup");
+let starting = false;
+let started = false;
+let startupHalted = false;
+let startupTimer;
+
+async function startApp() {
+  if (starting || started || startupHalted) return;
+  clearTimeout(startupTimer);
+  if (startupRetry.remaining() > 0) {
+    const status = app.querySelector("[role='status']");
+    if (status) status.textContent = "正在等待重新連線，請保持此頁。";
+    startupTimer = setTimeout(startApp, startupRetry.remaining());
+    return;
+  }
+  starting = true;
+  startupRetry.defer();
+  const status = app.querySelector("[role='status']");
+  if (status) status.textContent = "正在連線，請保持此頁，稍後會自動接續。";
+  try {
+    await openApp();
+    started = true;
+    startupRetry.reset();
+  } catch (error) {
+    showStartupError(error);
+  } finally {
+    starting = false;
+  }
+}
+
+function showStartupError(error) {
   if (error instanceof ClosedRoomError) {
+    startupHalted = true;
+    startupRetry.reset();
     showClosedRoom();
     return;
   }
-  const status = app.querySelector("[role='status']");
+  const status = app.querySelector("[role='status']") ?? document.createElement("p");
+  if (!status.isConnected) app.append(status);
   status.textContent = messageFor(error);
-});
+  if (error instanceof FirebaseConfigError || error instanceof AppProtectionError || /app-check|permission|unauthorized/i.test(error.code ?? "")) {
+    startupHalted = true;
+    clearTimeout(startupTimer);
+    return;
+  }
+  const delay = startupRetry.defer();
+  app.querySelector(".startup-retry")?.remove();
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "startup-retry";
+  button.textContent = "重新連線";
+  button.disabled = true;
+  status.after(button);
+  startupTimer = setTimeout(() => {
+    button.disabled = false;
+    void startApp();
+  }, delay);
+  button.addEventListener("click", () => {
+    button.remove();
+    void startApp();
+  }, { once: true });
+}
+
+void startApp();
+window.addEventListener("online", () => { void startApp(); });

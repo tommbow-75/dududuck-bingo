@@ -40,7 +40,7 @@ function orderedMembers(snapshot) {
   return members.sort((left, right) => left.joinedAt - right.joinedAt || left.uid.localeCompare(right.uid, "en"));
 }
 
-export function createRoomService(database, uid, { readRoomLifetime, writeOnline }) {
+export function createRoomService(database, uid, { readRoomLifetime, writeOnline, readLineRecords }) {
   const roomsRef = ref(database, "rooms");
   const subscriptions = new Map();
   let hostSession;
@@ -78,6 +78,11 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
       isHost: host.val() === uid,
       membership: membership.val(),
     };
+  }
+
+  async function canCreateRoom() {
+    const approval = await get(ref(database, `approvedHosts/${uid}`));
+    return approval.val() === true;
   }
 
   async function createRoom(initialSettings) {
@@ -219,6 +224,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
         placementQuota,
         phase,
         boardRevision: previous?.boardRevision ?? 0,
+        roundNumber: previous?.roundNumber ?? 1,
         hostParticipates: callMode === "random" && previous?.hostParticipates === true,
         hostActivity: serverTimestamp(),
       },
@@ -232,7 +238,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
 
   function prepareNextRound(roomId, { startingPlayerUid, ...config }) {
     return update(roomRef(roomId), {
-      setup: { ...config, phase: "draft", boardRevision: config.boardRevision + 1, hostActivity: serverTimestamp() },
+      setup: { ...config, phase: "draft", boardRevision: config.boardRevision + 1, roundNumber: (config.roundNumber ?? 1) + 1, hostActivity: serverTimestamp() },
       boards: null,
       calls: null,
       lastCall: null,
@@ -338,7 +344,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
       }
 
       const players = eligibleRoomPlayers({ hostUid: uid }, config, orderedMembers(members));
-      const { totals, playersWithNewLines } = scoreCall(config, players, boards.val() ?? {}, calledAnswers, answerId);
+      const { totals, playersWithNewLines, newLines } = scoreCall(config, players, boards.val() ?? {}, calledAnswers, answerId);
       const hasAnnouncement = playersWithNewLines.length > 0;
       const writes = {
         [`calls/${answerId}`]: sequence,
@@ -348,6 +354,14 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
       };
       if (hasAnnouncement) {
         writes[`lineEvents/${answerId}`] = { sequence, revision, players: playersWithNewLines };
+      }
+      const roundNumber = config.roundNumber ?? 1;
+      for (const line of newLines) {
+        const lineId = `${line.direction}-${line.lineNumber}`;
+        writes[`lineRecords/${roundNumber}/${line.playerUid}/${lineId}`] = {
+          ...line, lineId, roundNumber, revision, sequence, answerId,
+          answer: answers.child(answerId).val(), recordedAt: serverTimestamp(),
+        };
       }
       if (!firstWinners.exists()) {
         const winners = Object.fromEntries(Object.entries(totals)
@@ -474,6 +488,29 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     }
   }
 
+  function orderedLineRecords(value) {
+    const records = [];
+    for (const [round, players] of Object.entries(value ?? {})) {
+      for (const [player, lines] of Object.entries(players ?? {})) {
+        for (const [line, record] of Object.entries(lines ?? {})) {
+          records.push({ id: `${round}/${player}/${line}`, ...record });
+        }
+      }
+    }
+    return records.sort((left, right) => left.roundNumber - right.roundNumber
+      || left.sequence - right.sequence || left.playerUid.localeCompare(right.playerUid, "en")
+      || left.lineId.localeCompare(right.lineId, "en"));
+  }
+
+  async function getLineRecords(roomId) {
+    roomRef(roomId);
+    return orderedLineRecords(await readLineRecords(roomId));
+  }
+
+  function watchLineRecords(roomId, onRecords, onError) {
+    return watch(roomId, "lineRecords", (snapshot) => onRecords(orderedLineRecords(snapshot.val())), onError);
+  }
+
   function watchSetup(roomId, onSetup, onError) {
     watch(roomId, "setup", (snapshot) => {
       onSetup(snapshot.val());
@@ -491,11 +528,12 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
   }
 
   return {
-    createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, setPlacementQuota, watchSetup, watchAnswers,
+    canCreateRoom, createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, setPlacementQuota, watchSetup, watchAnswers,
     closeRoom, watchRoomLifetime, stopWatchingRoom,
     connectHost, watchHostPresence,
     resizeBoard, saveBoardCell, watchOwnBoard, watchBoards,
     startRound, setHostParticipation, publishCall, watchCalls, watchLineEvents,
     finishRound, prepareNextRound, watchFirstWinners, watchFinish,
+    getLineRecords, watchLineRecords,
   };
 }

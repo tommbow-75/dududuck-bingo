@@ -1,6 +1,6 @@
 import { devices, expect, test } from "@playwright/test";
 import { arrangeRoom, openRoom, placeAnswer } from "./room-helpers.js";
-import { createArrangingRoom, signIn } from "./firebase-helpers.js";
+import { createArrangingRoom, signInApprovedHost } from "./firebase-helpers.js";
 
 const idleLimit = 3 * 60 * 60 * 1000;
 
@@ -19,7 +19,7 @@ function adminRoom(request, url) {
 
 test("房主手動關房後，房內玩家和掃描舊 QR Code 的人都看到房間已關閉", async ({ page, browser, request }) => {
   test.setTimeout(60_000);
-  const otherUser = await signIn(request);
+  const otherUser = await signInApprovedHost(request);
   const player = await arrangeRoom(page, browser);
   const url = page.url();
   const stored = adminRoom(request, url);
