@@ -100,24 +100,24 @@ function onlineRoomAccess(config, user, useEmulator, requestHeaders) {
     if (!response.ok) throw new Error("無法確認房間最新進度。");
   }
 
-  async function readLineRecords(roomId) {
+  async function readOnline(roomId, path) {
     const token = await user.getIdToken();
     const headers = await requestHeaders();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
-      const response = await fetch(roomResource(roomId, token, "/lineRecords"), {
+      const response = await fetch(roomResource(roomId, token, `/${path}`), {
         headers, cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
         signal: controller.signal,
       });
-      if (!response.ok) throw new Error("無法下載紀錄，請確認房間有效並重新連線後再試。");
+      if (!response.ok) throw new Error("無法核對已保存資料，請確認房間有效並重新連線後再試。");
       return await response.json();
     } finally {
       clearTimeout(timeout);
     }
   }
 
-  return { readRoomLifetime, writeOnline, readLineRecords };
+  return { readRoomLifetime, writeOnline, readOnline };
 }
 
 async function loadHostingConfig() {

@@ -13,6 +13,7 @@ import {
 import { scoreCall } from "./line-scoring.js";
 import { hasCompleteBoard } from "./player-board.js";
 import { observeRoomLifetime } from "./room-lifetime.js";
+import { drawPool, incompatiblePrizeIndexes, orderedPools, poolCompatibilityWrites, poolProblems } from "./lottery.js";
 
 export const MAX_NICKNAME_LENGTH = 32;
 const roomIdPattern = /^[A-Za-z0-9_-]{20}$/;
@@ -40,7 +41,7 @@ function orderedMembers(snapshot) {
   return members.sort((left, right) => left.joinedAt - right.joinedAt || left.uid.localeCompare(right.uid, "en"));
 }
 
-export function createRoomService(database, uid, { readRoomLifetime, writeOnline, readLineRecords }) {
+export function createRoomService(database, uid, { readRoomLifetime, writeOnline, readOnline }) {
   const roomsRef = ref(database, "rooms");
   const subscriptions = new Map();
   let hostSession;
@@ -87,8 +88,19 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
 
   async function createRoom(initialSettings) {
     const target = push(roomsRef);
-    const draft = initialSettings ? setupData(initialSettings, "draft") : {};
-    await set(target, { hostUid: uid, createdAt: serverTimestamp(), ...draft });
+    const draft = initialSettings?.boardSize ? setupData(initialSettings, "draft") : {};
+    const prizePools = initialSettings?.prizePools ? Object.fromEntries(Object.values(initialSettings.prizePools)
+      .map((pool) => [pool.id, { ...pool, version: 0 }])) : undefined;
+    const invalidPrizePools = Object.fromEntries([4, 5].flatMap((size) => {
+      const invalid = Object.fromEntries(Object.values(prizePools ?? {}).flatMap((pool) => {
+        const indexes = incompatiblePrizeIndexes(pool, size);
+        return indexes ? [[pool.id, indexes]] : [];
+      }));
+      return Object.keys(invalid).length ? [[String(size), invalid]] : [];
+    }));
+    await set(target, { hostUid: uid, createdAt: serverTimestamp(), ...draft,
+      ...(prizePools && Object.keys(prizePools).length ? { prizePools } : {}),
+      ...(Object.keys(invalidPrizePools).length ? { invalidPrizePools } : {}) });
     return { id: target.key, hostUid: uid, isHost: true, membership: null };
   }
 
@@ -246,6 +258,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
       lineEvents: null,
       firstWinners: null,
       finish: null,
+      lotteryResults: null,
     });
   }
 
@@ -344,7 +357,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
       }
 
       const players = eligibleRoomPlayers({ hostUid: uid }, config, orderedMembers(members));
-      const { totals, playersWithNewLines, newLines } = scoreCall(config, players, boards.val() ?? {}, calledAnswers, answerId);
+      const { totals, playersWithNewLines } = scoreCall(config, players, boards.val() ?? {}, calledAnswers, answerId);
       const hasAnnouncement = playersWithNewLines.length > 0;
       const writes = {
         [`calls/${answerId}`]: sequence,
@@ -354,14 +367,6 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
       };
       if (hasAnnouncement) {
         writes[`lineEvents/${answerId}`] = { sequence, revision, players: playersWithNewLines };
-      }
-      const roundNumber = config.roundNumber ?? 1;
-      for (const line of newLines) {
-        const lineId = `${line.direction}-${line.lineNumber}`;
-        writes[`lineRecords/${roundNumber}/${line.playerUid}/${lineId}`] = {
-          ...line, lineId, roundNumber, revision, sequence, answerId,
-          answer: answers.child(answerId).val(), recordedAt: serverTimestamp(),
-        };
       }
       if (!firstWinners.exists()) {
         const winners = Object.fromEntries(Object.entries(totals)
@@ -473,6 +478,11 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
   async function startRound(roomId, revision, startingPlayerUid) {
     const changed = "棋盤完成狀況或遊戲設定已變更，請重新確認後再開局。";
     try {
+      const [poolSnapshot, configSnapshot] = await Promise.all([
+        get(child(roomRef(roomId), "prizePools")), get(child(roomRef(roomId), "setup")),
+      ]);
+      const problems = orderedPools(poolSnapshot.val()).flatMap((pool) => poolProblems(pool, configSnapshot.val()?.boardSize));
+      if (problems.length) throw new RoomError(problems.join("\n"));
       const result = await runTransaction(child(roomRef(roomId), "setup"), (config) => {
         if (config?.phase !== "arranging" || (config.boardRevision ?? 0) !== revision) {
           return;
@@ -488,27 +498,65 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     }
   }
 
-  function orderedLineRecords(value) {
-    const records = [];
-    for (const [round, players] of Object.entries(value ?? {})) {
-      for (const [player, lines] of Object.entries(players ?? {})) {
-        for (const [line, record] of Object.entries(lines ?? {})) {
-          records.push({ id: `${round}/${player}/${line}`, ...record });
-        }
-      }
+  function watchPrizePools(roomId, callback, onError) {
+    return watch(roomId, "prizePools", (snapshot) => callback(snapshot.val() ?? {}), onError);
+  }
+
+  function watchLotteryResults(roomId, callback, onError) {
+    return watch(roomId, "lotteryResults", (snapshot) => callback(snapshot.val() ?? {}), onError);
+  }
+
+  async function savePrizePool(roomId, revision, pool) {
+    const session = requireHostConnection(roomId);
+    const [setupSnapshot, previous] = await Promise.all([
+      get(child(roomRef(roomId), "setup")), get(child(roomRef(roomId), `prizePools/${pool.id}`)),
+    ]);
+    const configured = setupSnapshot.exists();
+    const currentPool = { ...pool, version: previous.exists() ? (previous.val().version ?? 0) + 1 : 0 };
+    await writeOnline(roomId, {
+      [`prizePools/${pool.id}`]: currentPool,
+      ...poolCompatibilityWrites(currentPool, previous.val()),
+      ...(configured ? { "setup/boardRevision": revision, "setup/hostActivity": serverTimestamp() }
+        : { setup: setupData({ boardSize: 4, winningLines: 1 }, "draft").setup }),
+    }, () => requireHostConnection(roomId, session));
+  }
+
+  async function deletePrizePool(roomId, revision, poolId) {
+    const session = requireHostConnection(roomId);
+    const configured = (await get(child(roomRef(roomId), "setup"))).exists();
+    await writeOnline(roomId, {
+      [`prizePools/${poolId}`]: null,
+      [`invalidPrizePools/4/${poolId}`]: null,
+      [`invalidPrizePools/5/${poolId}`]: null,
+      ...(configured ? { "setup/boardRevision": revision, "setup/hostActivity": serverTimestamp() } : {}),
+    }, () => requireHostConnection(roomId, session));
+  }
+
+  async function drawPrizePool(roomId, revision, poolId) {
+    const session = requireHostConnection(roomId);
+    const [config, finish, pool, existing, members] = await Promise.all(
+      ["setup", "finish", `prizePools/${poolId}`, `lotteryResults/${poolId}`, "members"]
+        .map((path) => readOnline(roomId, path)),
+    );
+    if (config?.boardRevision !== revision || finish?.revision !== revision || config.phase !== "playing" || !pool) {
+      throw new RoomError("本局或獎池已變更，請確認最新畫面。");
     }
-    return records.sort((left, right) => left.roundNumber - right.roundNumber
-      || left.sequence - right.sequence || left.playerUid.localeCompare(right.playerUid, "en")
-      || left.lineId.localeCompare(right.lineId, "en"));
-  }
-
-  async function getLineRecords(roomId) {
-    roomRef(roomId);
-    return orderedLineRecords(await readLineRecords(roomId));
-  }
-
-  function watchLineRecords(roomId, onRecords, onError) {
-    return watch(roomId, "lineRecords", (snapshot) => onRecords(orderedLineRecords(snapshot.val())), onError);
+    if (existing) return existing;
+    const problems = poolProblems(pool, config.boardSize);
+    if (problems.length) throw new RoomError(problems.join("\n"));
+    const players = eligibleRoomPlayers({ hostUid: uid }, config, Object.entries(members ?? {}).map(([uid, member]) => ({ uid, ...member })));
+    const result = drawPool(pool, finish, players);
+    try {
+      await writeOnline(roomId, {
+        [`lotteryResults/${poolId}`]: result, "setup/hostActivity": serverTimestamp(),
+      }, () => requireHostConnection(roomId, session));
+      return result;
+    } catch (error) {
+      // 回應遺失與另一分頁先提交都以伺服器保存結果為準，絕不自動重抽。
+      const saved = await readOnline(roomId, `lotteryResults/${poolId}`);
+      if (saved?.revision === revision) return saved;
+      throw new RoomError("未能確認抽獎完成，尚未公布中獎名單。請重新連線後核對再試。");
+    }
   }
 
   function watchSetup(roomId, onSetup, onError) {
@@ -534,6 +582,6 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     resizeBoard, saveBoardCell, watchOwnBoard, watchBoards,
     startRound, setHostParticipation, publishCall, watchCalls, watchLineEvents,
     finishRound, prepareNextRound, watchFirstWinners, watchFinish,
-    getLineRecords, watchLineRecords,
+    savePrizePool, deletePrizePool, drawPrizePool, watchPrizePools, watchLotteryResults,
   };
 }

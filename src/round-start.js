@@ -46,12 +46,13 @@ export function showRoundStart(panel, service, room, messageFor) {
   let starting = false;
   let changingSettings = false;
   let shownQuota;
+  let poolProblems = [];
 
   function render() {
     panel.hidden = config?.phase !== "arranging";
     const busy = starting || changingSettings;
     const manualMode = config?.callMode === "manual";
-    button.disabled = busy || ready.length === 0;
+    button.disabled = busy || ready.length === 0 || poolProblems.length > 0;
     mode.disabled = busy;
     placementQuota.disabled = busy;
     placementSave.disabled = busy;
@@ -72,6 +73,7 @@ export function showRoundStart(panel, service, room, messageFor) {
     readiness.textContent = ready.length === 0
       ? `${waiting > 0 ? waitingMessage : ""}至少需要一名填滿棋盤的玩家。`
       : waitingMessage;
+    if (poolProblems.length) readiness.textContent += ` 請先修正獎池設定：${poolProblems.join(" ")}`;
     if (dialog.open) incomplete.textContent = waitingMessage;
     if (panel.hidden && dialog.open) {
       dialog.close("wait");
@@ -143,8 +145,9 @@ export function showRoundStart(panel, service, room, messageFor) {
     void updateSettings((revision) => service.setPlacementQuota(room.id, revision, quota));
   });
 
-  return (nextConfig, members, boards) => {
+  return (nextConfig, members, boards, problems = []) => {
     config = nextConfig;
+    poolProblems = problems;
     ready = config ? members.filter(({ uid }) => hasCompleteBoard(config, boards[uid])) : [];
     waiting = members.length - ready.length;
     render();

@@ -69,7 +69,7 @@ test("同瀏覽器的兩個分頁各自儲存模板時會保留兩份", async ({
     }
 
     for (const [tab, name] of [[page, "週五聚會"], [second, "週六聚會"]]) {
-      await tab.getByLabel("模板名稱").fill(name);
+      await tab.getByLabel("模板名稱", { exact: true }).fill(name);
       await tab.getByRole("button", { name: "儲存模板" }).click();
       await expect(tab.getByRole("option", { name })).toHaveCount(1);
     }

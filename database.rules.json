@@ -4,7 +4,7 @@
     ".write": false,
     "rooms": {
       "$roomId": {
-        ".write": "auth != null && ((!data.exists() && auth.token.firebase.sign_in_provider === 'google.com' && root.child('approvedHosts').child(auth.uid).val() === true && newData.child('hostUid').val() === auth.uid && !newData.child('members').exists() && !newData.child('nicknameClaims').exists() && !newData.child('boards').exists() && !newData.child('calls').exists() && !newData.child('lastCall').exists() && !newData.child('firstWinners').exists() && !newData.child('finish').exists() && !newData.child('hostConnections').exists() && !newData.child('closed').exists() && !newData.child('lineRecords').exists()) || (data.child('hostUid').val() === auth.uid && newData.child('closed').val() === true && !newData.child('hostUid').exists() && !newData.child('createdAt').exists() && !newData.child('hostConnections').exists() && !newData.child('setup').exists() && !newData.child('answers').exists() && !newData.child('members').exists() && !newData.child('nicknameClaims').exists() && !newData.child('boards').exists() && !newData.child('calls').exists() && !newData.child('lastCall').exists() && !newData.child('lineScore').exists() && !newData.child('lineEvents').exists() && !newData.child('firstWinners').exists() && !newData.child('finish').exists() && !newData.child('lineRecords').exists()))",
+        ".write": "auth != null && ((!data.exists() && auth.token.firebase.sign_in_provider === 'google.com' && root.child('approvedHosts').child(auth.uid).val() === true && newData.child('hostUid').val() === auth.uid && !newData.child('members').exists() && !newData.child('nicknameClaims').exists() && !newData.child('boards').exists() && !newData.child('calls').exists() && !newData.child('lastCall').exists() && !newData.child('firstWinners').exists() && !newData.child('finish').exists() && !newData.child('hostConnections').exists() && !newData.child('closed').exists() && !newData.child('lineRecords').exists() && !newData.child('lotteryResults').exists()) || (data.child('hostUid').val() === auth.uid && newData.child('closed').val() === true && !newData.child('hostUid').exists() && !newData.child('createdAt').exists() && !newData.child('hostConnections').exists() && !newData.child('setup').exists() && !newData.child('answers').exists() && !newData.child('members').exists() && !newData.child('nicknameClaims').exists() && !newData.child('boards').exists() && !newData.child('calls').exists() && !newData.child('lastCall').exists() && !newData.child('lineScore').exists() && !newData.child('lineEvents').exists() && !newData.child('firstWinners').exists() && !newData.child('finish').exists() && !newData.child('lineRecords').exists() && !newData.child('prizePools').exists() && !newData.child('invalidPrizePools').exists() && !newData.child('lotteryResults').exists()))",
         ".validate": "newData.hasChildren(['hostUid', 'createdAt']) || newData.child('closed').val() === true",
         "hostUid": {
           ".read": "(auth != null) && data.parent().child('createdAt').isNumber() && now - (data.parent().child('setup/hostActivity').isNumber() ? data.parent().child('setup/hostActivity').val() : data.parent().child('createdAt').val()) < 10800000",
@@ -23,8 +23,8 @@
         },
         "setup": {
           ".read": "(auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())) && data.parent().child('createdAt').isNumber() && now - (data.parent().child('setup/hostActivity').isNumber() ? data.parent().child('setup/hostActivity').val() : data.parent().child('createdAt').val()) < 10800000",
-          ".write": "(auth != null && data.parent().child('hostUid').val() === auth.uid && newData.exists() && (!data.exists() || (data.child('phase').val() === 'draft' && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0)) || (data.child('phase').val() === 'playing' && data.parent().child('finish/revision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) && newData.child('phase').val() === 'draft' && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) + 1 && newData.child('boardSize').val() === data.child('boardSize').val() && newData.child('winningLines').val() === data.child('winningLines').val() && newData.child('callMode').val() === data.child('callMode').val() && newData.child('placementQuota').val() === data.child('placementQuota').val() && newData.child('hostParticipates').val() === data.child('hostParticipates').val() && !newData.parent().child('boards').exists() && !newData.parent().child('calls').exists() && !newData.parent().child('lastCall').exists() && !newData.parent().child('lineScore').exists() && !newData.parent().child('lineEvents').exists() && !newData.parent().child('firstWinners').exists() && !newData.parent().child('finish').exists()) || (data.child('phase').val() === 'arranging' && ((newData.child('phase').val() === 'arranging' && newData.child('boardSize').val() !== data.child('boardSize').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) + 1 && !newData.parent().child('boards').exists() && newData.child('hostParticipates').val() === data.child('hostParticipates').val() && newData.child('callMode').val() === data.child('callMode').val() && newData.child('placementQuota').val() === data.child('placementQuota').val()) || (newData.child('phase').val() === 'arranging' && newData.child('boardSize').val() === data.child('boardSize').val() && newData.child('winningLines').val() === data.child('winningLines').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) && newData.child('hostParticipates').isBoolean() && (newData.child('hostParticipates').val() !== data.child('hostParticipates').val() || newData.child('callMode').val() !== data.child('callMode').val() || newData.child('placementQuota').val() !== data.child('placementQuota').val())) || (newData.child('phase').val() === 'playing' && newData.child('boardSize').val() === data.child('boardSize').val() && newData.child('winningLines').val() === data.child('winningLines').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) && newData.child('hostParticipates').val() === data.child('hostParticipates').val() && newData.child('callMode').val() === data.child('callMode').val() && newData.child('placementQuota').val() === data.child('placementQuota').val()))))) && data.parent().child('createdAt').isNumber() && now - (data.parent().child('setup/hostActivity').isNumber() ? data.parent().child('setup/hostActivity').val() : data.parent().child('createdAt').val()) < 10800000",
-          ".validate": "newData.hasChildren(['phase', 'boardSize', 'winningLines']) && (newData.child('phase').val() === 'draft' || (newData.child('boardSize').val() === 4 ? newData.parent().child('answers').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15']) : newData.parent().child('answers').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24']))) && (newData.child('phase').val() === 'playing' ? ((data.child('phase').val() === 'arranging' || data.child('phase').val() === 'playing') && newData.child('startingPlayerUid').isString() && (newData.child('startingPlayerUid').val() === newData.parent().child('hostUid').val() ? newData.child('hostParticipates').val() === true : newData.parent().child('members').child(newData.child('startingPlayerUid').val()).exists()) && newData.parent().child('boards').child(newData.child('startingPlayerUid').val()).child('revision').val() === newData.child('boardRevision').val() && (newData.child('boardSize').val() === 4 ? newData.parent().child('boards').child(newData.child('startingPlayerUid').val()).child('cells').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15']) : newData.parent().child('boards').child(newData.child('startingPlayerUid').val()).child('cells').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24']))) : !newData.child('startingPlayerUid').exists()) && (newData.child('callMode').val() !== 'manual' || newData.child('hostParticipates').val() !== true) && ((data.child('phase').val() === 'playing' && newData.child('phase').val() === 'draft') ? newData.child('roundNumber').val() === (data.child('roundNumber').exists() ? data.child('roundNumber').val() : 1) + 1 : (newData.child('roundNumber').exists() ? newData.child('roundNumber').val() === (data.child('roundNumber').exists() ? data.child('roundNumber').val() : 1) : !data.child('roundNumber').exists()))",
+          ".write": "(auth != null && data.parent().child('hostUid').val() === auth.uid && newData.exists() && (!data.exists() || (data.child('phase').val() === 'draft' && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0)) || (data.child('phase').val() === 'playing' && data.parent().child('finish/revision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) && newData.child('phase').val() === 'draft' && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) + 1 && newData.child('boardSize').val() === data.child('boardSize').val() && newData.child('winningLines').val() === data.child('winningLines').val() && newData.child('callMode').val() === data.child('callMode').val() && newData.child('placementQuota').val() === data.child('placementQuota').val() && newData.child('hostParticipates').val() === data.child('hostParticipates').val() && !newData.parent().child('boards').exists() && !newData.parent().child('calls').exists() && !newData.parent().child('lastCall').exists() && !newData.parent().child('lineScore').exists() && !newData.parent().child('lineEvents').exists() && !newData.parent().child('firstWinners').exists() && !newData.parent().child('finish').exists() && !newData.parent().child('lotteryResults').exists()) || (data.child('phase').val() === 'arranging' && ((newData.child('phase').val() === 'arranging' && newData.child('boardSize').val() !== data.child('boardSize').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) + 1 && !newData.parent().child('boards').exists() && newData.child('hostParticipates').val() === data.child('hostParticipates').val() && newData.child('callMode').val() === data.child('callMode').val() && newData.child('placementQuota').val() === data.child('placementQuota').val()) || (newData.child('phase').val() === 'arranging' && newData.child('boardSize').val() === data.child('boardSize').val() && newData.child('winningLines').val() === data.child('winningLines').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) && newData.child('hostParticipates').isBoolean() && (newData.child('hostParticipates').val() !== data.child('hostParticipates').val() || newData.child('callMode').val() !== data.child('callMode').val() || newData.child('placementQuota').val() !== data.child('placementQuota').val())) || (newData.child('phase').val() === 'playing' && newData.child('boardSize').val() === data.child('boardSize').val() && newData.child('winningLines').val() === data.child('winningLines').val() && newData.child('boardRevision').val() === (data.child('boardRevision').exists() ? data.child('boardRevision').val() : 0) && newData.child('hostParticipates').val() === data.child('hostParticipates').val() && newData.child('callMode').val() === data.child('callMode').val() && newData.child('placementQuota').val() === data.child('placementQuota').val()))))) && data.parent().child('createdAt').isNumber() && now - (data.parent().child('setup/hostActivity').isNumber() ? data.parent().child('setup/hostActivity').val() : data.parent().child('createdAt').val()) < 10800000",
+          ".validate": "newData.hasChildren(['phase', 'boardSize', 'winningLines']) && (newData.child('phase').val() === 'draft' || (newData.child('boardSize').val() === 4 ? newData.parent().child('answers').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15']) : newData.parent().child('answers').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24']))) && (newData.child('phase').val() === 'playing' ? ((data.child('phase').val() === 'arranging' || data.child('phase').val() === 'playing') && newData.child('startingPlayerUid').isString() && (newData.child('startingPlayerUid').val() === newData.parent().child('hostUid').val() ? newData.child('hostParticipates').val() === true : newData.parent().child('members').child(newData.child('startingPlayerUid').val()).exists()) && newData.parent().child('boards').child(newData.child('startingPlayerUid').val()).child('revision').val() === newData.child('boardRevision').val() && (newData.child('boardSize').val() === 4 ? newData.parent().child('boards').child(newData.child('startingPlayerUid').val()).child('cells').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15']) : newData.parent().child('boards').child(newData.child('startingPlayerUid').val()).child('cells').hasChildren(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24']))) : !newData.child('startingPlayerUid').exists()) && (newData.child('callMode').val() !== 'manual' || newData.child('hostParticipates').val() !== true) && ((data.child('phase').val() === 'playing' && newData.child('phase').val() === 'draft') ? newData.child('roundNumber').val() === (data.child('roundNumber').exists() ? data.child('roundNumber').val() : 1) + 1 : (newData.child('roundNumber').exists() ? newData.child('roundNumber').val() === (data.child('roundNumber').exists() ? data.child('roundNumber').val() : 1) : !data.child('roundNumber').exists())) && (newData.child('phase').val() !== 'playing' || !newData.parent().child('invalidPrizePools').child('' + newData.child('boardSize').val()).exists())",
           "phase": {
             ".validate": "newData.val() === 'draft' || newData.val() === 'arranging' || newData.val() === 'playing'"
           },
@@ -35,7 +35,8 @@
             ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= (newData.parent().child('boardSize').val() === 4 ? 10 : 12)"
           },
           "boardRevision": {
-            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0",
+            ".write": "auth != null && root.child('rooms').child($roomId).child('hostUid').val() === auth.uid && newData.val() === data.val() && root.child('rooms').child($roomId).child('createdAt').isNumber() && now - (root.child('rooms').child($roomId).child('setup/hostActivity').isNumber() ? root.child('rooms').child($roomId).child('setup/hostActivity').val() : root.child('rooms').child($roomId).child('createdAt').val()) < 10800000"
           },
           "startingPlayerUid": {
             ".validate": "newData.isString()"
@@ -51,7 +52,7 @@
           },
           "hostActivity": {
             ".read": "auth != null",
-            ".write": "(auth != null && newData.exists() && data.parent().parent().child('hostUid').val() === auth.uid && data.parent().child('phase').val() === 'playing' && (newData.parent().parent().child('lastCall/sequence').val() !== data.parent().parent().child('lastCall/sequence').val() || (!data.parent().parent().child('finish').exists() && newData.parent().parent().child('finish').exists()))) && data.parent().parent().child('createdAt').isNumber() && now - (data.parent().parent().child('setup/hostActivity').isNumber() ? data.parent().parent().child('setup/hostActivity').val() : data.parent().parent().child('createdAt').val()) < 10800000",
+            ".write": "(auth != null && root.child('rooms').child($roomId).child('hostUid').val() === auth.uid) && (root.child('rooms').child($roomId).child('createdAt').isNumber() && now - (root.child('rooms').child($roomId).child('setup/hostActivity').isNumber() ? root.child('rooms').child($roomId).child('setup/hostActivity').val() : root.child('rooms').child($roomId).child('createdAt').val()) < 10800000) && (newData.exists())",
             ".validate": "newData.isNumber() && newData.val() <= now && (newData.val() === data.val() || newData.val() >= now - 5000)"
           },
           "$other": {
@@ -258,13 +259,178 @@
         "$other": {
           ".validate": false
         },
-        "lineRecords": {
-          ".read": "auth != null && data.parent().child('hostUid').val() === auth.uid && data.parent().child('createdAt').isNumber() && now - (data.parent().child('setup/hostActivity').isNumber() ? data.parent().child('setup/hostActivity').val() : data.parent().child('createdAt').val()) < 10800000",
-          "$round": {
-            "$uid": {
-              "$line": {
-                ".write": "auth != null && data.parent().parent().parent().parent().child('hostUid').val() === auth.uid && data.parent().parent().parent().parent().child('createdAt').isNumber() && now - (data.parent().parent().parent().parent().child('setup/hostActivity').isNumber() ? data.parent().parent().parent().parent().child('setup/hostActivity').val() : data.parent().parent().parent().parent().child('createdAt').val()) < 10800000 && !data.exists() && newData.exists() && data.parent().parent().parent().parent().child('setup/phase').val() === 'playing' && !data.parent().parent().parent().parent().child('finish').exists()",
-                ".validate": "newData.hasChildren(['playerUid','nickname','direction','lineNumber','lineId','roundNumber','revision','sequence','answerId','answer','totalLines','recordedAt']) && $round === '' + newData.child('roundNumber').val() && newData.child('roundNumber').val() === (data.parent().parent().parent().parent().child('setup/roundNumber').exists() ? data.parent().parent().parent().parent().child('setup/roundNumber').val() : 1) && $uid === newData.child('playerUid').val() && $line === newData.child('lineId').val() && $line === newData.child('direction').val() + '-' + newData.child('lineNumber').val() && newData.child('revision').val() === newData.parent().parent().parent().parent().child('lastCall/revision').val() && newData.child('sequence').val() === newData.parent().parent().parent().parent().child('lastCall/sequence').val() && newData.child('sequence').val() === (data.parent().parent().parent().parent().child('lastCall/sequence').exists() ? data.parent().parent().parent().parent().child('lastCall/sequence').val() : 0) + 1 && newData.child('answerId').val() === newData.parent().parent().parent().parent().child('lastCall/answerId').val() && newData.child('answer').val() === data.parent().parent().parent().parent().child('answers').child(newData.child('answerId').val()).val() && newData.child('totalLines').val() === newData.parent().parent().parent().parent().child('lineScore/totals').child($uid).val() && newData.child('recordedAt').val() === now && newData.child('nickname').val() === ($uid === data.parent().parent().parent().parent().child('hostUid').val() ? (data.parent().parent().parent().parent().child('nicknameClaims/房主').exists() ? '房主（主持）' : '房主') : data.parent().parent().parent().parent().child('members').child($uid).child('nickname').val()) && ((newData.child('direction').val() === 'diagonal' && newData.child('lineNumber').val() >= 1 && newData.child('lineNumber').val() <= 2) || ((newData.child('direction').val() === 'row' || newData.child('direction').val() === 'column') && newData.child('lineNumber').val() >= 1 && newData.child('lineNumber').val() <= data.parent().parent().parent().parent().child('setup/boardSize').val())) && newData.child('lineNumber').val() % 1 === 0"
+        "prizePools": {
+          ".read": "(auth != null && (root.child('rooms').child($roomId).child('hostUid').val() === auth.uid || root.child('rooms').child($roomId).child('members').child(auth.uid).exists())) && (root.child('rooms').child($roomId).child('createdAt').isNumber() && now - (root.child('rooms').child($roomId).child('setup/hostActivity').isNumber() ? root.child('rooms').child($roomId).child('setup/hostActivity').val() : root.child('rooms').child($roomId).child('createdAt').val()) < 10800000)",
+          "$poolId": {
+            ".write": "(auth != null && root.child('rooms').child($roomId).child('hostUid').val() === auth.uid) && (root.child('rooms').child($roomId).child('createdAt').isNumber() && now - (root.child('rooms').child($roomId).child('setup/hostActivity').isNumber() ? root.child('rooms').child($roomId).child('setup/hostActivity').val() : root.child('rooms').child($roomId).child('createdAt').val()) < 10800000) && (root.child('rooms').child($roomId).child('setup/phase').val() !== 'playing' || (!data.exists() && newData.exists() && root.child('rooms').child($roomId).child('finish/revision').val() === root.child('rooms').child($roomId).child('setup/boardRevision').val())) && (!newData.exists() || !data.exists() || newData.child('version').val() === data.child('version').val() + 1)",
+            ".validate": "(newData.hasChildren([\"id\", \"name\", \"order\", \"prizeCount\", \"prizes\"])) && (newData.child('id').val() === $poolId) && newData.hasChild('version')",
+            "id": {
+              ".validate": "newData.isString() && newData.val() === $poolId && newData.val().matches(/^[A-Za-z0-9_-]+$/)"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0"
+            },
+            "order": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 9007199254740991"
+            },
+            "prizeCount": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 9007199254740991"
+            },
+            "prizes": {
+              ".validate": "newData.hasChild('0') && newData.child('' + (newData.parent().child('prizeCount').val() - 1)).exists()",
+              "$index": {
+                ".validate": "(newData.hasChildren([\"id\", \"name\", \"order\", \"quantity\", \"operator\", \"value\"])) && ($index === '' + newData.child('order').val()) && (newData.child('order').val() < newData.parent().parent().child('prizeCount').val()) && (newData.child('order').val() === 0 || newData.parent().child('' + (newData.child('order').val() - 1)).exists()) && (root.child('rooms').child($roomId).child('setup/phase').val() !== 'playing' || ((newData.child('value').val() <= (root.child('rooms').child($roomId).child('setup/boardSize').val() === 5 ? 12 : 10)) && (newData.child('operator').val() !== '<' || newData.child('value').val() > 0) && (newData.child('operator').val() !== '>' || newData.child('value').val() < (root.child('rooms').child($roomId).child('setup/boardSize').val() === 5 ? 12 : 10)))) && (newData.parent().parent().parent().parent().child('invalidPrizePools/4').child($poolId).child($index).exists() === (newData.child('value').val() > 10 || (newData.child('operator').val() === '<' && newData.child('value').val() <= 0) || (newData.child('operator').val() === '>' && newData.child('value').val() >= 10))) && (newData.parent().parent().parent().parent().child('invalidPrizePools/5').child($poolId).child($index).exists() === (newData.child('value').val() > 12 || (newData.child('operator').val() === '<' && newData.child('value').val() <= 0) || (newData.child('operator').val() === '>' && newData.child('value').val() >= 12)))",
+                "id": {
+                  ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]+$/)"
+                },
+                "name": {
+                  ".validate": "newData.isString() && newData.val().length > 0"
+                },
+                "order": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 9007199254740991"
+                },
+                "quantity": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 9007199254740991"
+                },
+                "operator": {
+                  ".validate": "newData.val() === '=' || newData.val() === '>=' || newData.val() === '<=' || newData.val() === '>' || newData.val() === '<'"
+                },
+                "value": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 9007199254740991"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "$other": {
+              ".validate": false
+            },
+            "version": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 9007199254740991"
+            }
+          }
+        },
+        "lotteryResults": {
+          ".read": "(auth != null && (root.child('rooms').child($roomId).child('hostUid').val() === auth.uid || root.child('rooms').child($roomId).child('members').child(auth.uid).exists())) && (root.child('rooms').child($roomId).child('createdAt').isNumber() && now - (root.child('rooms').child($roomId).child('setup/hostActivity').isNumber() ? root.child('rooms').child($roomId).child('setup/hostActivity').val() : root.child('rooms').child($roomId).child('createdAt').val()) < 10800000)",
+          ".write": "(auth != null && root.child('rooms').child($roomId).child('hostUid').val() === auth.uid) && (root.child('rooms').child($roomId).child('createdAt').isNumber() && now - (root.child('rooms').child($roomId).child('setup/hostActivity').isNumber() ? root.child('rooms').child($roomId).child('setup/hostActivity').val() : root.child('rooms').child($roomId).child('createdAt').val()) < 10800000) && (!newData.exists()) && (root.child('rooms').child($roomId).child('setup/phase').val() === 'playing') && (root.child('rooms').child($roomId).child('finish/revision').val() === root.child('rooms').child($roomId).child('setup/boardRevision').val()) && (newData.parent().child('setup/phase').val() === 'draft') && (newData.parent().child('setup/boardRevision').val() === root.child('rooms').child($roomId).child('setup/boardRevision').val() + 1)",
+          "$poolId": {
+            ".write": "(auth != null && root.child('rooms').child($roomId).child('hostUid').val() === auth.uid) && (root.child('rooms').child($roomId).child('createdAt').isNumber() && now - (root.child('rooms').child($roomId).child('setup/hostActivity').isNumber() ? root.child('rooms').child($roomId).child('setup/hostActivity').val() : root.child('rooms').child($roomId).child('createdAt').val()) < 10800000) && (!data.exists() && newData.exists()) && (root.child('rooms').child($roomId).child('setup/phase').val() === 'playing') && (root.child('rooms').child($roomId).child('finish/revision').val() === root.child('rooms').child($roomId).child('setup/boardRevision').val()) && (root.child('rooms').child($roomId).child('prizePools').child($poolId).exists()) && (newData.parent().parent().child('setup/phase').val() === 'playing') && (newData.parent().parent().child('setup/boardRevision').val() === root.child('rooms').child($roomId).child('setup/boardRevision').val()) && (newData.parent().parent().child('finish/revision').val() === root.child('rooms').child($roomId).child('finish/revision').val())",
+            ".validate": "newData.hasChildren([\"revision\", \"poolId\", \"config\", \"prizes\"])",
+            "revision": {
+              ".validate": "newData.isNumber() && newData.val() === root.child('rooms').child($roomId).child('setup/boardRevision').val() && newData.val() === root.child('rooms').child($roomId).child('finish/revision').val()"
+            },
+            "poolId": {
+              ".validate": "newData.val() === $poolId"
+            },
+            "config": {
+              ".validate": "newData.hasChildren([\"id\", \"name\", \"order\", \"prizeCount\", \"prizes\"]) && newData.hasChild('version')",
+              "id": {
+                ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('id').val()"
+              },
+              "name": {
+                ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('name').val()"
+              },
+              "order": {
+                ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('order').val()"
+              },
+              "prizeCount": {
+                ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizeCount').val()"
+              },
+              "prizes": {
+                ".validate": "newData.hasChild('0') && newData.child('' + (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizeCount').val() - 1)).exists()",
+                "$index": {
+                  ".validate": "(newData.hasChildren([\"id\", \"name\", \"order\", \"quantity\", \"operator\", \"value\"])) && (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).exists()) && ($index === '' + root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('order').val()) && (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('order').val() === 0 || newData.parent().child('' + (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('order').val() - 1)).exists()) && ((newData.child('value').val() <= (root.child('rooms').child($roomId).child('setup/boardSize').val() === 5 ? 12 : 10)) && (newData.child('operator').val() !== '<' || newData.child('value').val() > 0) && (newData.child('operator').val() !== '>' || newData.child('value').val() < (root.child('rooms').child($roomId).child('setup/boardSize').val() === 5 ? 12 : 10)))",
+                  "id": {
+                    ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('id').val()"
+                  },
+                  "name": {
+                    ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('name').val()"
+                  },
+                  "order": {
+                    ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('order').val()"
+                  },
+                  "quantity": {
+                    ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('quantity').val()"
+                  },
+                  "operator": {
+                    ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('operator').val()"
+                  },
+                  "value": {
+                    ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('value').val()"
+                  },
+                  "$other": {
+                    ".validate": false
+                  }
+                }
+              },
+              "$other": {
+                ".validate": false
+              },
+              "version": {
+                ".validate": "newData.val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('version').val()"
+              }
+            },
+            "prizes": {
+              ".validate": "newData.hasChild('0') && newData.child('' + (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizeCount').val() - 1)).exists()",
+              "$index": {
+                ".validate": "(newData.hasChildren([\"prizeId\", \"winnerCount\", \"shortage\"])) && (newData.child('prizeId').val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('id').val()) && (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).exists()) && ($index === '' + root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('order').val()) && (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('order').val() === 0 || newData.parent().child('' + (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('order').val() - 1)).exists()) && (newData.child('winnerCount').val() <= root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('quantity').val()) && ((newData.child('winnerCount').val() > 0) === newData.child('winners').exists()) && (newData.child('shortage').val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('quantity').val() - newData.child('winnerCount').val())",
+                "prizeId": {
+                  ".validate": "newData.isString()"
+                },
+                "winnerCount": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 9007199254740991"
+                },
+                "shortage": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 9007199254740991"
+                },
+                "winners": {
+                  ".validate": "newData.hasChild('0') && newData.child('' + (newData.parent().child('winnerCount').val() - 1)).exists()",
+                  "$winnerIndex": {
+                    ".validate": "(newData.hasChildren([\"uid\", \"nickname\"])) && (newData.parent().parent().parent().parent().child('assignments').child(newData.child('uid').val()).child('prizeIndex').val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('order').val()) && ($winnerIndex === '' + newData.parent().parent().parent().parent().child('assignments').child(newData.child('uid').val()).child('winnerIndex').val()) && (newData.parent().parent().parent().parent().child('assignments').child(newData.child('uid').val()).child('winnerIndex').val() < newData.parent().parent().child('winnerCount').val()) && (newData.parent().parent().parent().parent().child('assignments').child(newData.child('uid').val()).child('winnerIndex').val() === 0 || newData.parent().child('' + (newData.parent().parent().parent().parent().child('assignments').child(newData.child('uid').val()).child('winnerIndex').val() - 1)).exists()) && (root.child('rooms').child($roomId).child('finish/totals').child(newData.child('uid').val()).isNumber()) && ((root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('operator').val() === '=' && root.child('rooms').child($roomId).child('finish/totals').child(newData.child('uid').val()).val() === root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('value').val()) || (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('operator').val() === '>=' && root.child('rooms').child($roomId).child('finish/totals').child(newData.child('uid').val()).val() >= root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('value').val()) || (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('operator').val() === '<=' && root.child('rooms').child($roomId).child('finish/totals').child(newData.child('uid').val()).val() <= root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('value').val()) || (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('operator').val() === '>' && root.child('rooms').child($roomId).child('finish/totals').child(newData.child('uid').val()).val() > root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('value').val()) || (root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('operator').val() === '<' && root.child('rooms').child($roomId).child('finish/totals').child(newData.child('uid').val()).val() < root.child('rooms').child($roomId).child('prizePools').child($poolId).child('prizes').child($index).child('value').val()))",
+                    "uid": {
+                      ".validate": "newData.isString()"
+                    },
+                    "nickname": {
+                      ".validate": "newData.isString() && newData.val() === (newData.parent().child('uid').val() === root.child('rooms').child($roomId).child('hostUid').val() ? (root.child('rooms').child($roomId).child('nicknameClaims/房主').exists() ? '房主（主持）' : '房主') : root.child('rooms').child($roomId).child('members').child(newData.parent().child('uid').val()).child('nickname').val())"
+                    },
+                    "$other": {
+                      ".validate": false
+                    }
+                  }
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "assignments": {
+              "$uid": {
+                ".validate": "(newData.hasChildren([\"prizeIndex\", \"winnerIndex\"])) && (newData.parent().parent().child('prizes').child('' + newData.child('prizeIndex').val()).child('winners').child('' + newData.child('winnerIndex').val()).child('uid').val() === $uid)",
+                "prizeIndex": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 9007199254740991"
+                },
+                "winnerIndex": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 9007199254740991"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "invalidPrizePools": {
+          "$size": {
+            ".validate": "$size === '4' || $size === '5'",
+            "$poolId": {
+              ".write": "auth != null && root.child('rooms').child($roomId).child('hostUid').val() === auth.uid && root.child('rooms').child($roomId).child('createdAt').isNumber() && now - (root.child('rooms').child($roomId).child('setup/hostActivity').isNumber() ? root.child('rooms').child($roomId).child('setup/hostActivity').val() : root.child('rooms').child($roomId).child('createdAt').val()) < 10800000 && (root.child('rooms').child($roomId).child('setup/phase').val() !== 'playing' || (!root.child('rooms').child($roomId).child('prizePools').child($poolId).exists() && root.child('rooms').child($roomId).child('finish/revision').val() === root.child('rooms').child($roomId).child('setup/boardRevision').val())) && !newData.exists() && !newData.parent().parent().parent().child('prizePools').child($poolId).exists()",
+              "$index": {
+                ".write": "auth != null && root.child('rooms').child($roomId).child('hostUid').val() === auth.uid && root.child('rooms').child($roomId).child('createdAt').isNumber() && now - (root.child('rooms').child($roomId).child('setup/hostActivity').isNumber() ? root.child('rooms').child($roomId).child('setup/hostActivity').val() : root.child('rooms').child($roomId).child('createdAt').val()) < 10800000 && (root.child('rooms').child($roomId).child('setup/phase').val() !== 'playing' || (!root.child('rooms').child($roomId).child('prizePools').child($poolId).exists() && root.child('rooms').child($roomId).child('finish/revision').val() === root.child('rooms').child($roomId).child('setup/boardRevision').val())) && ($size === '4' || $size === '5') && newData.exists() === (newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).exists() && (newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).child('value').val() > ($size === '5' ? 12 : 10) || (newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).child('operator').val() === '<' && newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).child('value').val() <= 0) || (newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).child('operator').val() === '>' && newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).child('value').val() >= ($size === '5' ? 12 : 10))))",
+                ".validate": "newData.val() === true && (newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).exists() && (newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).child('value').val() > ($size === '5' ? 12 : 10) || (newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).child('operator').val() === '<' && newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).child('value').val() <= 0) || (newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).child('operator').val() === '>' && newData.parent().parent().parent().parent().child('prizePools').child($poolId).child('prizes').child($index).child('value').val() >= ($size === '5' ? 12 : 10))))"
               }
             }
           }

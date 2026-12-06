@@ -1,5 +1,7 @@
 import { bindSettingsFields, settingsFields } from "./game-setup.js";
 import { RoomError } from "./rooms.js";
+import { bindPoolEditor } from "./prize-pool-editor.js";
+import { poolProblems } from "./lottery.js";
 
 const legacyKey = "dududuck-bingo:templates";
 const templateKey = "dududuck-bingo:template:";
@@ -24,7 +26,7 @@ function readTemplates() {
 
 export function showLocalTemplates(panel, messageFor) {
   panel.innerHTML = `
-    <h2>本機模板</h2>
+    <h2>答案模板</h2>
     <label for="opening-template">開房模板</label>
     <select id="opening-template"></select>
     <button type="button" class="add-template" aria-expanded="false" aria-controls="template-editor">新增模板</button>
@@ -94,5 +96,89 @@ export function showLocalTemplates(panel, messageFor) {
     }
   });
 
-  return () => templates.get(select.value)?.settings;
+  const selectedPools = showPrizePoolTemplates(panel, messageFor);
+  return () => {
+    const settings = templates.get(select.value)?.settings;
+    const prizePools = selectedPools();
+    return settings || prizePools ? { ...settings, ...(prizePools ? { prizePools } : {}) } : undefined;
+  };
+}
+
+const prizeTemplatePrefix = "dududuck-bingo:prize-template:";
+
+function readPrizeTemplates() {
+  return new Map(Object.keys(localStorage).filter((key) => key.startsWith(prizeTemplatePrefix))
+    .map((key) => [key, JSON.parse(localStorage.getItem(key))]));
+}
+
+function showPrizePoolTemplates(panel, messageFor) {
+  const container = document.createElement("div");
+  container.className = "prize-templates";
+  container.innerHTML = `
+    <h2>獎池模板</h2>
+    <label for="opening-prize-template">開房獎池模板</label>
+    <select id="opening-prize-template"></select>
+    <button type="button" class="add-prize-template">新增獎池模板</button>
+    <div class="prize-template-editor" hidden>
+      <label>獎池模板名稱<input class="prize-template-name"></label>
+      <div class="template-pool-editors"></div>
+      <button type="button" class="add-template-pool">新增模板獎池</button>
+      <button type="button" class="save-prize-template">儲存獎池模板</button>
+    </div>
+    <p class="prize-template-feedback feedback" role="status"></p>
+  `;
+  panel.append(container);
+  const select = container.querySelector("select");
+  const editor = container.querySelector(".prize-template-editor");
+  const poolEditors = container.querySelector(".template-pool-editors");
+  const feedback = container.querySelector(".prize-template-feedback");
+  const nameInput = container.querySelector(".prize-template-name");
+  let templates = new Map();
+  let readers = [];
+  function render(selected = "") {
+    select.replaceChildren(new Option("不套用獎池模板", ""),
+      ...[...templates].map(([key, { name }]) => new Option(name, key)));
+    select.value = selected;
+  }
+  try { templates = readPrizeTemplates(); } catch { feedback.textContent = "無法讀取此瀏覽器中的獎池模板。"; }
+  render();
+
+  function addPool() {
+    const form = document.createElement("form");
+    form.setAttribute("aria-label", "模板獎池設定");
+    form.noValidate = true;
+    poolEditors.append(form);
+    readers.push(bindPoolEditor(form, { order: readers.length }));
+    form.querySelector(":scope > .setup-actions").hidden = true;
+    form.addEventListener("submit", (event) => event.preventDefault());
+  }
+  container.querySelector(".add-prize-template").addEventListener("click", () => {
+    editor.hidden = !editor.hidden;
+    if (!readers.length) addPool();
+  });
+  container.querySelector(".add-template-pool").addEventListener("click", addPool);
+  container.querySelector(".save-prize-template").addEventListener("click", () => {
+    try {
+      const name = nameInput.value.normalize("NFC").trim();
+      if (!name) throw new RoomError("請輸入獎池模板名稱。");
+      templates = readPrizeTemplates();
+      if ([...templates.values()].some((template) => template.name === name)) throw new RoomError("這個獎池模板名稱已存在。");
+      const pools = readers.map((read) => read());
+      const problems = pools.flatMap((pool) => poolProblems(pool, 5));
+      if (problems.length) throw new RoomError(problems.join(" "));
+      const key = prizeTemplatePrefix + crypto.randomUUID();
+      const template = { name, prizePools: Object.fromEntries(pools.map((pool) => [pool.id, pool])) };
+      localStorage.setItem(key, JSON.stringify(template));
+      templates.set(key, template);
+      render(key);
+      editor.hidden = true;
+      readers = [];
+      poolEditors.replaceChildren();
+      nameInput.value = "";
+      feedback.textContent = "獎池模板已儲存。";
+    } catch (error) {
+      feedback.textContent = error instanceof RoomError ? messageFor(error) : "無法在此瀏覽器儲存獎池模板。";
+    }
+  });
+  return () => templates.get(select.value)?.prizePools;
 }
