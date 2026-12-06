@@ -46,9 +46,8 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
 
   function drawLines() {
     const svgNs = "http://www.w3.org/2000/svg";
-    const cells = cellsForRevision();
     const done = config?.phase === "playing" && cellButtons.length > 0 && hasCompleteBoard(config, board)
-      ? completedLines(config.boardSize, cells, calledAnswers)
+      ? completedLines(config.boardSize, cellsForRevision(), calledAnswers)
       : [];
     linesLayer.setAttribute("viewBox", `0 0 ${grid.offsetWidth} ${grid.offsetHeight}`);
     linesLayer.replaceChildren(...done.map((line) => {
