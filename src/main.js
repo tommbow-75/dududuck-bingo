@@ -238,6 +238,10 @@ function showRoom(service, room) {
     });
     closeDialog.addEventListener("close", async () => {
       if (closeDialog.returnValue !== "confirm") return;
+      if (lottery.hasLeaveWarning()) {
+        closeFeedback.textContent = "獎池或中獎結果已變更，請重新確認發獎與未抽獎池後再關房。";
+        return;
+      }
       await closeCurrentRoom();
     });
     async function closeCurrentRoom() {

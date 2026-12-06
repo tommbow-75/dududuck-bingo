@@ -16,8 +16,17 @@ export function orderedPools(pools = {}) {
   return Object.values(pools ?? {}).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 
-export function poolProblems(pool, boardSize = 4) {
+function conditionProblem(prize, boardSize) {
   const maximum = boardSize === 5 ? 12 : 10;
+  if (!lotteryOperators.includes(prize.operator) || !Number.isInteger(prize.value) || prize.value < 0 || prize.value > maximum) {
+    return `最終連線數請填 0 到 ${maximum} 的整數。`;
+  }
+  const possible = Array.from({ length: maximum + 1 }, (_, lines) => lines)
+    .some((lines) => matchesLines(lines, prize.operator, prize.value));
+  return possible ? null : "條件不可能成立，請修正。";
+}
+
+export function poolProblems(pool, boardSize = 4) {
   const problems = [];
   if (!pool.name?.trim()) problems.push("請輸入獎池名稱。");
   if (!Array.isArray(pool.prizes) || pool.prizes.length === 0) problems.push("獎池至少需要一個獎項。");
@@ -25,22 +34,15 @@ export function poolProblems(pool, boardSize = 4) {
     const label = prize.name?.trim() || `第 ${index + 1} 獎項`;
     if (!prize.name?.trim()) problems.push(`第 ${index + 1} 獎項請輸入名稱。`);
     if (!Number.isSafeInteger(prize.quantity) || prize.quantity < 1) problems.push(`${label}：中獎人數請填正整數。`);
-    if (!lotteryOperators.includes(prize.operator) || !Number.isInteger(prize.value) || prize.value < 0 || prize.value > maximum) {
-      problems.push(`${label}：最終連線數請填 0 到 ${maximum} 的整數。`);
-    } else if (!Array.from({ length: maximum + 1 }, (_, count) => count).some((count) => matchesLines(count, prize.operator, prize.value))) {
-      problems.push(`${label}：條件不可能成立，請修正。`);
-    }
+    const condition = conditionProblem(prize, boardSize);
+    if (condition) problems.push(`${label}：${condition}`);
   }
   return problems;
 }
 
 export function incompatiblePrizeIndexes(pool, boardSize) {
-  const maximum = boardSize === 5 ? 12 : 10;
-  const indexes = Object.fromEntries(pool.prizes.flatMap((prize, index) => {
-    const possible = Number.isInteger(prize.value) && prize.value >= 0 && prize.value <= maximum
-      && Array.from({ length: maximum + 1 }, (_, lines) => lines).some((lines) => matchesLines(lines, prize.operator, prize.value));
-    return possible ? [] : [[String(index), true]];
-  }));
+  const indexes = Object.fromEntries(pool.prizes.flatMap((prize, index) =>
+    conditionProblem(prize, boardSize) ? [[String(index), true]] : []));
   return Object.keys(indexes).length ? indexes : null;
 }
 

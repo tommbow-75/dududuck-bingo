@@ -181,8 +181,17 @@ export function showLottery(panel, service, room, messageFor, onChange) {
     async confirmLeave(action) {
       const summary = leaveSummary();
       if (!summary) return true;
-      if (!await ask("確認發獎與未抽獎池", summary, "已確認，繼續")) return false;
-      return ask("最後確認", `${action}後本局中獎結果將清除，未抽獎池將跳過，無法恢復。`, `確認${action}`);
+      const snapshot = () => JSON.stringify(orderedPools(pools).map((pool) => [pool, currentResult(pool)]));
+      const initial = snapshot();
+      function unchanged() {
+        if (snapshot() === initial) return true;
+        feedback.textContent = "獎池或中獎結果已變更，請重新確認發獎與未抽獎池後再操作。";
+        return false;
+      }
+      const firstConfirmed = await ask("確認發獎與未抽獎池", summary, "已確認，繼續");
+      if (!unchanged() || !firstConfirmed) return false;
+      const lastConfirmed = await ask("最後確認", `${action}後本局中獎結果將清除，未抽獎池將跳過，無法恢復。`, `確認${action}`);
+      return unchanged() && lastConfirmed;
     },
   };
 }

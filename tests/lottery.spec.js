@@ -49,6 +49,63 @@ async function leaveFirst(page, action) {
   return dialog;
 }
 
+async function publishBonus(page, name) {
+  await page.getByRole("button", { name: "新增加碼獎池" }).click();
+  const editor = page.getByRole("form", { name: "獎池設定" });
+  await editor.getByLabel("獎池名稱").fill(name);
+  await editor.getByLabel("獎項名稱").fill("禮物");
+  await editor.getByRole("button", { name: "公布獎池" }).click();
+  await expect(page.getByRole("article", { name, exact: true })).toBeVisible();
+}
+
+test("無獎池的普通關房提醒期間另一房主分頁加碼，停止關房並重新確認", async ({ page, context, request }) => {
+  const stored = await seedFinished(page, request, [], [0]);
+  const second = await context.newPage();
+  try {
+    await second.goto(page.url());
+    await page.getByRole("button", { name: "關閉房間", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "關閉房間", exact: true });
+    await expect(dialog).toBeVisible();
+    await publishBonus(second, "新加碼池");
+    await expect(page.getByRole("article", { name: "新加碼池" })).toBeVisible();
+    const previous = await stored.get();
+    await dialog.getByRole("button", { name: "確認關房" }).click();
+    await expect(page.locator(".close-room-feedback")).toContainText("重新確認");
+    await expect(page.getByRole("heading", { name: "遊戲已結束" })).toBeVisible();
+    expect(await stored.get()).toEqual(previous);
+  } finally { await second.close(); }
+});
+
+for (const action of ["準備下一局", "關閉房間"]) {
+  for (const stage of ["第一次", "第二次"]) {
+    test(`${action}的${stage}提醒期間另一房主分頁變更抽獎資料，停止清除並重新確認`, async ({ page, context, request }) => {
+      const stored = await seedFinished(page, request, [pool("changed", [{}], "待抽池")], [0]);
+      const second = await context.newPage();
+      try {
+        await second.goto(page.url());
+        let dialog = await leaveFirst(page, action);
+        if (stage === "第一次") {
+          await draw(second, "待抽池");
+          await expect(page.getByRole("article", { name: "待抽池" })).toContainText("已抽獎，結果已保存。");
+        } else {
+          await dialog.getByRole("button", { name: "已確認，繼續" }).click();
+          dialog = page.getByRole("dialog", { name: "最後確認" });
+          await expect(dialog).toBeVisible();
+          await publishBonus(second, "新加碼池");
+          await expect(page.getByRole("article", { name: "新加碼池" })).toBeVisible();
+        }
+        const previous = await stored.get();
+        const confirmation = stage === "第一次" ? "已確認，繼續" : action === "關閉房間" ? "確認關房" : "確認準備下一局";
+        await dialog.getByRole("button", { name: confirmation }).click();
+        await expect(page.locator(".lottery-feedback")).toContainText("重新確認");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(page.getByRole("heading", { name: "遊戲已結束" })).toBeVisible();
+        expect(await stored.get()).toEqual(previous);
+      } finally { await second.close(); }
+    });
+  }
+}
+
 test("房主可建立獎池並保留零條線條件", async ({ page }) => {
   await openRoom(page);
   await page.getByRole("button", { name: "新增獎池", exact: true }).click();
