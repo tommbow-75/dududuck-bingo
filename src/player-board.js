@@ -1,3 +1,5 @@
+import { completedLines } from "./board-lines.js";
+
 export function filledCells(config, board) {
   if (board?.revision !== (config.boardRevision ?? 0)) return 0;
   return Object.values(board.cells ?? {}).filter((answer) => typeof answer === "string").length;
@@ -12,7 +14,10 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
     <h2>我的棋盤</h2>
     <p class="board-progress"></p>
     <button class="fill-board" type="button">一鍵填格</button>
-    <div class="board-grid"></div>
+    <div class="board-wrap">
+      <div class="board-grid"></div>
+      <svg class="board-lines" aria-hidden="true"></svg>
+    </div>
     <div class="board-choice" hidden>
       <label for="board-answer">選擇答案</label>
       <select id="board-answer"></select>
@@ -23,6 +28,7 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
   const progress = panel.querySelector(".board-progress");
   const fill = panel.querySelector(".fill-board");
   const grid = panel.querySelector(".board-grid");
+  const linesLayer = panel.querySelector(".board-lines");
   const choice = panel.querySelector(".board-choice");
   const answerSelect = choice.querySelector("select");
   const feedback = panel.querySelector("[role='status']");
@@ -38,7 +44,32 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
     return board?.revision === (config.boardRevision ?? 0) ? board.cells ?? {} : {};
   }
 
+  function drawLines() {
+    const svgNs = "http://www.w3.org/2000/svg";
+    const cells = cellsForRevision();
+    const done = config?.phase === "playing" && cellButtons.length > 0 && hasCompleteBoard(config, board)
+      ? completedLines(config.boardSize, cells, calledAnswers)
+      : [];
+    linesLayer.setAttribute("viewBox", `0 0 ${grid.offsetWidth} ${grid.offsetHeight}`);
+    linesLayer.replaceChildren(...done.map((line) => {
+      const first = cellButtons[line.cells[0]];
+      const last = cellButtons[line.cells.at(-1)];
+      const element = document.createElementNS(svgNs, "line");
+      element.dataset.line = `${line.direction}-${line.lineNumber}`;
+      element.setAttribute("x1", first.offsetLeft + first.offsetWidth / 2);
+      element.setAttribute("y1", first.offsetTop + first.offsetHeight / 2);
+      element.setAttribute("x2", last.offsetLeft + last.offsetWidth / 2);
+      element.setAttribute("y2", last.offsetTop + last.offsetHeight / 2);
+      return element;
+    }));
+  }
+
   function render() {
+    renderBoard();
+    drawLines();
+  }
+
+  function renderBoard() {
     const locked = config?.phase === "playing";
     const eligible = !room.isHost || config?.hostParticipates === true;
     const participates = locked && eligible && board !== undefined && hasCompleteBoard(config, board);
@@ -133,6 +164,8 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
       render();
     }
   });
+
+  if (typeof ResizeObserver === "function") new ResizeObserver(drawLines).observe(grid);
 
   service.watchOwnBoard(room.id, (value) => {
     board = value;
