@@ -320,3 +320,11 @@ ul {
 @media (prefers-reduced-motion: reduce) {
   .confetti-burst { display: none; }
 }
+
+.setup-collapse > summary {
+  cursor: pointer;
+}
+
+.setup-collapse > summary h2 {
+  display: inline;
+}

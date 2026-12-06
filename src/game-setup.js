@@ -144,8 +144,10 @@ export function bindSettingsFields(form) {
 }
 
 export function showGameSetup(panel, service, room, messageFor, onSettings) {
+  const heading = room.isHost ? "<h2>遊戲設定</h2>" : "<summary><h2>遊戲設定</h2></summary>";
   panel.innerHTML = `
-    <h2>遊戲設定</h2>
+    ${room.isHost ? "" : "<details class=\"setup-collapse\">"}
+    ${heading}
     <p class="setup-size" hidden></p>
     <p class="setup-target" hidden></p>
     <p class="setup-mode" hidden></p>
@@ -172,6 +174,7 @@ export function showGameSetup(panel, service, room, messageFor, onSettings) {
       </form>
     </dialog>
     <p role="status" class="feedback"></p>
+    ${room.isHost ? "" : "</details>"}
   `;
 
   const form = panel.querySelector("form");

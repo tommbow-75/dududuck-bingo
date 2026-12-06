@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { arrangeRoom, placeAnswer } from "./room-helpers.js";
+import { arrangeRoom, placeAnswer, expandSettings } from "./room-helpers.js";
 
 test("玩家可依自己的順序排格，房主即時看到棋盤完成狀況", async ({ page, browser }) => {
   const player = await arrangeRoom(page, browser);
@@ -39,6 +39,7 @@ test("取消尺寸切換會保留棋盤，確認後清空並調整門檻", async
     await dialog.getByRole("button", { name: "確認更換" }).click();
     const board = player.getByRole("region", { name: "我的棋盤" });
     await expect(board.getByRole("button", { name: /^第 \d+ 格：空白$/ })).toHaveCount(16);
+    await expandSettings(player);
     await expect(player.getByText("勝利門檻 10 條")).toBeVisible();
     await expect(player.getByRole("list", { name: "已確定的答案清單" }).getByRole("listitem"))
       .toHaveCount(25);

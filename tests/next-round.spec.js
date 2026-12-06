@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { fillAnswers, arrangeRoom, placeAnswer } from "./room-helpers.js";
+import { fillAnswers, arrangeRoom, placeAnswer, expandSettings } from "./room-helpers.js";
 import { createArrangingRoom } from "./firebase-helpers.js";
 
 test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", async ({ page, browser }) => {
@@ -47,6 +47,7 @@ test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", as
     await expect(qr).toHaveAttribute("src", qrSource);
     await expect(player).toHaveURL(roomUrl);
     await expect(spectator).toHaveURL(roomUrl);
+    await expandSettings(spectator);
     await expect(spectator.getByText("房主正在準備遊戲。")).toBeVisible();
     await expect(player.getByRole("table", { name: "最終成績" })).toBeHidden();
 
@@ -68,6 +69,7 @@ test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", as
     for (const member of [player, spectator]) {
       await expect(member.getByRole("region", { name: "我的棋盤" })).toBeVisible();
       await expect(member.getByRole("button", { name: "第 1 格：空白" })).toBeVisible();
+      await expandSettings(member);
       await expect(member.getByRole("list", { name: "已確定的答案清單" })).toContainText("新答案");
     }
     await expect(page.getByRole("button", { name: "開始遊戲", exact: true })).toBeDisabled();

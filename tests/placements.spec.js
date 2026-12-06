@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { fillAnswers, openRoom } from "./room-helpers.js";
+import { fillAnswers, openRoom, expandSettings } from "./room-helpers.js";
 import { signIn } from "./firebase-helpers.js";
 
 async function addPlayer(request, roomId, nickname, order) {
@@ -52,6 +52,7 @@ test("取 20 名時末輪 3 人並列第 20 名，22 人全部入榜", async ({ 
     await spectator.goto(roomUrl);
     await spectator.getByLabel("暱稱").fill("觀眾");
     await spectator.getByRole("button", { name: "加入房間" }).click();
+    await expandSettings(spectator);
     await expect(spectator.getByText("取 20 名", { exact: true })).toBeVisible();
     await expect(page.getByText("尚有 1 人未填滿。", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "開始遊戲", exact: true }).click();

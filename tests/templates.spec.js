@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { fillAnswers, signInHost } from "./room-helpers.js";
+import { fillAnswers, signInHost, expandSettings } from "./room-helpers.js";
 
 test("本機模板可重開後套用，且房主可在開放填格前調整", async ({ page, browser }) => {
   test.setTimeout(90_000);
@@ -42,6 +42,7 @@ test("本機模板可重開後套用，且房主可在開放填格前調整", as
     await guest.getByLabel("暱稱").fill("小晴");
     await guest.getByRole("button", { name: "加入房間" }).click();
     const publishedAnswers = guest.getByRole("list", { name: "已確定的答案清單" });
+    await expandSettings(guest);
     await expect(guest.getByText("房主正在準備遊戲。")).toBeVisible();
     await expect(publishedAnswers).toBeHidden();
 

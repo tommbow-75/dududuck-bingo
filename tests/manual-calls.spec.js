@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { arrangeRoom, placeAnswer } from "./room-helpers.js";
+import { arrangeRoom, placeAnswer, expandSettings } from "./room-helpers.js";
 import { createArrangingRoom } from "./firebase-helpers.js";
 
 test("手選開局後房主只主持，可公布未叫答案且全房同步標記", async ({ page, browser }) => {
@@ -23,6 +23,7 @@ test("手選開局後房主只主持，可公布未叫答案且全房同步標�
       await placeAnswer(player, index, `答案 ${index}`);
     }
     await start.click();
+    await expandSettings(player);
     await expect(player.getByText("叫號模式：手選")).toBeVisible();
     await expect(mode).toBeHidden();
     await expect(page.getByRole("button", { name: "下一個" })).toBeHidden();

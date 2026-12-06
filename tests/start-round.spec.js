@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { arrangeRoom, placeAnswer } from "./room-helpers.js";
+import { arrangeRoom, placeAnswer, expandSettings } from "./room-helpers.js";
 import { createArrangingRoom } from "./firebase-helpers.js";
 
 async function joinObserver(browser, url, nickname) {
@@ -47,11 +47,13 @@ test("房主只讓已填滿的人參賽，未完成者與晚到者都能旁觀",
 
     await expect(unfinished.getByText("你正在旁觀本局。")).toBeVisible();
     await expect(unfinished.getByRole("region", { name: "我的棋盤" })).toBeHidden();
+    await expandSettings(unfinished);
     await expect(unfinished.getByText("勝利門檻 1 條")).toBeVisible();
 
     const late = await joinObserver(browser, url, "小花");
     try {
       await expect(late.getByText("你正在旁觀本局。")).toBeVisible();
+      await expandSettings(late);
       await expect(late.getByRole("list", { name: "已確定的答案清單" })).toBeVisible();
     } finally {
       await late.close();

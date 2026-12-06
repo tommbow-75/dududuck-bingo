@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { fillAnswers, openRoom } from "./room-helpers.js";
+import { fillAnswers, openRoom, expandSettings } from "./room-helpers.js";
 
 test("房主開放填格後，玩家看到已鎖定的答案清單和勝利門檻", async ({ page, browser }) => {
   const roomLink = await openRoom(page);
@@ -17,6 +17,7 @@ test("房主開放填格後，玩家看到已鎖定的答案清單和勝利門�
     );
     await page.getByRole("button", { name: "儲存設定" }).click();
 
+    await expandSettings(guest);
     await expect(guest.getByText("勝利門檻 3 條")).toBeVisible();
     await expect(guest.getByRole("list", { name: "已確定的答案清單" })).toBeHidden();
 

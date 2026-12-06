@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { fillAnswers, openRoom } from "./room-helpers.js";
+import { fillAnswers, openRoom, expandSettings } from "./room-helpers.js";
 
 test("初次連線未完成時，重新整理沿用瀏覽器的重試冷卻", async ({ page }) => {
   test.setTimeout(60_000);
@@ -53,6 +53,7 @@ test("驗證拒絕後的頁面事件不會取消人工重試冷卻", async ({ pa
     await viewer.goto(url);
     await viewer.getByLabel("暱稱").fill("重試玩家");
     await viewer.getByRole("button", { name: "加入房間" }).click();
+    await expandSettings(viewer);
     await expect(viewer.getByText("房主正在準備遊戲。", { exact: true })).toBeVisible();
     oldActivity = Date.now() - idleLimit + 3_000;
     await adminRoom(request, url).patch({ "setup/hostActivity": oldActivity });
@@ -105,6 +106,7 @@ test("期限核對失敗會顯示重試冷卻並以退避間隔接續", async ({
     await viewer.goto(url);
     await viewer.getByLabel("暱稱").fill("阿寶");
     await viewer.getByRole("button", { name: "加入房間" }).click();
+    await expandSettings(viewer);
     await expect(viewer.getByText("房主正在準備遊戲。", { exact: true })).toBeVisible();
 
     oldActivity = Date.now() - idleLimit + 5_000;

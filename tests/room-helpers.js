@@ -58,3 +58,9 @@ export async function placeAnswer(page, position, answer) {
   await page.getByLabel("選擇答案", { exact: true }).selectOption({ label: answer });
   await expect(page.getByRole("button", { name: `第 ${position} 格：${answer}` })).toBeVisible();
 }
+
+export async function expandSettings(page) {
+  const details = page.locator(".setup-collapse");
+  await expect(details).toBeVisible();
+  if (!(await details.evaluate((element) => element.open))) await details.locator("summary").click();
+}

@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { fillAnswers, arrangeRoom, openRoom, placeAnswer } from "./room-helpers.js";
+import { fillAnswers, arrangeRoom, openRoom, placeAnswer, expandSettings } from "./room-helpers.js";
 import { createArrangingRoom, signInApprovedHost } from "./firebase-helpers.js";
 
 const idleLimit = 3 * 60 * 60 * 1000;
@@ -77,6 +77,7 @@ test("本地期限已到時，暫時核對失敗會保持遮蔽並可恢復原�
     await viewer.goto(url);
     await viewer.getByLabel("暱稱").fill("阿寶");
     await viewer.getByRole("button", { name: "加入房間" }).click();
+    await expandSettings(viewer);
     await expect(viewer.getByText("房主正在準備遊戲。", { exact: true })).toBeVisible();
 
     oldActivity = Date.now() - idleLimit + 5_000;
