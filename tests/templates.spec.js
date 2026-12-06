@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { signInHost } from "./room-helpers.js";
+import { fillAnswers, signInHost } from "./room-helpers.js";
 
 test("本機模板可重開後套用，且房主可在開放填格前調整", async ({ page, browser }) => {
   test.setTimeout(90_000);
@@ -14,7 +14,7 @@ test("本機模板可重開後套用，且房主可在開放填格前調整", as
   await editor.getByLabel("叫號模式").selectOption("manual");
   await editor.getByLabel("啟用取名次").check();
   await editor.getByLabel("取名人數").fill("6");
-  await editor.getByLabel("答案清單").fill(preparedAnswers);
+  await fillAnswers(editor, preparedAnswers);
   await editor.getByRole("button", { name: "儲存模板" }).click();
   await expect(page.getByRole("option", { name: "週末聚會" })).toHaveCount(1);
 
@@ -31,8 +31,10 @@ test("本機模板可重開後套用，且房主可在開放填格前調整", as
   await expect(settings.getByLabel("叫號模式")).toHaveValue("manual");
   await expect(settings.getByLabel("啟用取名次")).toBeChecked();
   await expect(settings.getByLabel("取名人數")).toHaveValue("6");
-  const roomAnswers = settings.getByLabel("答案清單", { exact: true });
-  await expect(roomAnswers).toHaveValue(preparedAnswers);
+  const roomAnswers = settings.getByRole("group", { name: "答案清單", exact: true });
+  await expect.poll(() => roomAnswers.getByRole("textbox").evaluateAll(
+    (inputs) => inputs.map(({ value }) => value),
+  )).toEqual([...preparedAnswers.split("\n"), ""]);
 
   const guest = await browser.newPage(devices["Pixel 7"]);
   try {
@@ -45,7 +47,7 @@ test("本機模板可重開後套用，且房主可在開放填格前調整", as
 
     await settings.getByLabel("勝利門檻").fill("2");
     await settings.getByLabel("取名人數").fill("7");
-    await roomAnswers.fill(preparedAnswers.replace("範本答案 25", "本局限定答案"));
+    await fillAnswers(settings, preparedAnswers.replace("範本答案 25", "本局限定答案"));
     await settings.getByRole("button", { name: "開放填格" }).click();
 
     await expect(guest.getByText("勝利門檻 2 條")).toBeVisible();
@@ -63,7 +65,7 @@ test("同瀏覽器的兩個分頁各自儲存模板時會保留兩份", async ({
     await Promise.all([page.goto("/"), second.goto("/")]);
     for (const tab of [page, second]) {
       await tab.getByRole("button", { name: "新增模板" }).click();
-      await tab.getByLabel("答案清單", { exact: true }).fill(
+      await fillAnswers(tab,
         Array.from({ length: 16 }, (_, index) => `答案 ${index + 1}`).join("\n"),
       );
     }
