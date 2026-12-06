@@ -334,6 +334,33 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     if (!result.committed) throw new RoomError("這個答案已在其他格使用，或棋盤已更新，請重新選擇。");
   }
 
+  async function fillBoard(roomId, { boardRevision = 0, boardSize, phase }, answerCount) {
+    const cellCount = boardSize ** 2;
+    if (phase !== "arranging" || answerCount < cellCount) {
+      throw new RoomError("尚未開放填格或答案不足，請重新確認遊戲設定。");
+    }
+    const candidates = Array.from({ length: answerCount }, (_, index) => String(index));
+    for (let index = candidates.length - 1; index > 0; index -= 1) {
+      const picked = Math.floor(Math.random() * (index + 1));
+      [candidates[index], candidates[picked]] = [candidates[picked], candidates[index]];
+    }
+
+    const result = await runTransaction(child(roomRef(roomId), `boards/${uid}`), (board) => {
+      if (board && board.revision !== boardRevision) return;
+      const cells = { ...board?.cells };
+      const used = new Set(Object.values(cells));
+      const remaining = candidates.filter((answer) => !used.has(answer));
+      for (let position = 0; position < cellCount; position += 1) {
+        if (cells[position] === undefined) cells[position] = remaining.shift();
+      }
+      const answerCells = Object.fromEntries(
+        Object.entries(cells).map(([index, answer]) => [answer, index]),
+      );
+      return { revision: boardRevision, cells, answerCells };
+    }, { applyLocally: false });
+    if (!result.committed) throw new RoomError("棋盤已更新，請重新確認後再填格。");
+  }
+
   function watchOwnBoard(roomId, onBoard, onError) {
     watch(roomId, `boards/${uid}`, (snapshot) => {
       onBoard(snapshot.val());
@@ -600,7 +627,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     watchRoomName, saveRoomName,
     closeRoom, watchRoomLifetime, stopWatchingRoom,
     connectHost, watchHostPresence,
-    resizeBoard, saveBoardCell, watchOwnBoard, watchBoards,
+    resizeBoard, saveBoardCell, fillBoard, watchOwnBoard, watchBoards,
     startRound, setHostParticipation, publishCall, watchCalls, watchLineEvents,
     finishRound, prepareNextRound, watchFirstWinners, watchFinish,
     savePrizePool, deletePrizePool, drawPrizePool, watchPrizePools, watchLotteryResults,
