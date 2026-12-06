@@ -20,7 +20,7 @@ function readSettings(form) {
     throw new RoomError("取名人數請填大於 0 的整數。");
   }
 
-  const answers = form.elements.answers.value.split(/\r?\n/)
+  const answers = Array.from(form.querySelectorAll("[name='answer']"), ({ value }) => value)
     .map((value) => value.normalize("NFC").trim())
     .filter(Boolean);
   const distinctAnswers = new Set(answers);
@@ -55,14 +55,62 @@ export function settingsFields(prefix) {
       <label for="${prefix}-placement-quota">取名人數</label>
       <input id="${prefix}-placement-quota" name="placementQuota" type="number" min="1" value="1" disabled>
     </div>
-    <label for="${prefix}-answers">答案清單</label>
-    <textarea id="${prefix}-answers" name="answers" rows="6" placeholder="每行一個答案"></textarea>
+    <fieldset class="answer-editor">
+      <legend>答案清單</legend>
+      <div class="answer-inputs"></div>
+    </fieldset>
   `;
 }
 
 export function bindSettingsFields(form) {
   const fields = form.elements;
   const placementControls = form.querySelector(".placement-controls");
+  const answerInputs = form.querySelector(".answer-inputs");
+
+  function labelAnswers() {
+    for (const [index, row] of Array.from(answerInputs.children).entries()) {
+      row.querySelector("span").textContent = `答案 ${index + 1}`;
+      row.querySelector("button").setAttribute("aria-label", `刪除答案 ${index + 1}`);
+    }
+  }
+
+  function addAnswer(value = "") {
+    const row = document.createElement("div");
+    row.className = "answer-row";
+    const label = document.createElement("label");
+    const caption = document.createElement("span");
+    const input = document.createElement("input");
+    input.name = "answer";
+    input.autocomplete = "off";
+    input.enterKeyHint = "next";
+    input.value = value;
+    label.append(caption, input);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "刪除";
+    row.append(label, remove);
+    answerInputs.append(row);
+    labelAnswers();
+
+    input.addEventListener("input", () => {
+      if (!row.nextElementSibling && input.value.trim()) addAnswer();
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      row.nextElementSibling?.querySelector("input").focus();
+    });
+    remove.addEventListener("click", () => {
+      const next = row.nextElementSibling ?? row.previousElementSibling;
+      row.remove();
+      const last = answerInputs.lastElementChild;
+      if (!last || last.querySelector("input").value.trim()) addAnswer();
+      labelAnswers();
+      (next ?? answerInputs.lastElementChild).querySelector("input").focus();
+    });
+  }
+
+  addAnswer();
 
   function updateLimits() {
     fields.winningLines.max = boardSizes[Number(fields.boardSize.value)].maxLines;
@@ -86,7 +134,9 @@ export function bindSettingsFields(form) {
       fields.callMode.value = callMode;
       fields.enablePlacement.checked = placementQuota > 0;
       fields.placementQuota.value = placementQuota || 1;
-      fields.answers.value = answers.join("\n");
+      answerInputs.replaceChildren();
+      for (const answer of answers) addAnswer(answer);
+      addAnswer();
       updateLimits();
       showPlacementControls();
     },

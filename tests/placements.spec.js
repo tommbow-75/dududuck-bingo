@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { openRoom } from "./room-helpers.js";
+import { fillAnswers, openRoom } from "./room-helpers.js";
 import { signIn } from "./firebase-helpers.js";
 
 async function addPlayer(request, roomId, nickname, order) {
@@ -28,7 +28,7 @@ async function openQuotaRoom(page, quota) {
   await page.getByRole("checkbox", { name: "啟用取名次" }).check({ timeout: 5000 });
   await page.getByRole("spinbutton", { name: "取名人數" }).fill(String(quota));
   await page.getByRole("combobox", { name: "叫號模式", exact: true }).selectOption("manual");
-  await page.getByLabel("答案清單", { exact: true }).fill(
+  await fillAnswers(page,
     Array.from({ length: 16 }, (_, index) => `答案 ${index + 1}`).join("\n"),
   );
   await page.getByRole("button", { name: "開放填格" }).click();
