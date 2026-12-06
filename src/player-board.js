@@ -11,6 +11,7 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
   panel.innerHTML = `
     <h2>我的棋盤</h2>
     <p class="board-progress"></p>
+    <button class="fill-board" type="button">一鍵填格</button>
     <div class="board-grid"></div>
     <div class="board-choice" hidden>
       <label for="board-answer">選擇答案</label>
@@ -20,6 +21,7 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
   `;
 
   const progress = panel.querySelector(".board-progress");
+  const fill = panel.querySelector(".fill-board");
   const grid = panel.querySelector(".board-grid");
   const choice = panel.querySelector(".board-choice");
   const answerSelect = choice.querySelector("select");
@@ -63,6 +65,8 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
     }
 
     const cells = cellsForRevision();
+    fill.hidden = locked;
+    fill.disabled = saving || hasCompleteBoard(config, board);
     progress.textContent = locked
       ? "棋盤已鎖定。"
       : `已填 ${filledCells(config, board)} / ${cellCount} 格`;
@@ -95,6 +99,22 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
     answerSelect.value = currentAnswer;
     answerSelect.disabled = saving;
   }
+
+  fill.addEventListener("click", async () => {
+    if (saving || config?.phase !== "arranging" || hasCompleteBoard(config, board)) return;
+    saving = true;
+    feedback.textContent = "";
+    render();
+    try {
+      await service.fillBoard(room.id, config, answers.length);
+      selectedCell = null;
+    } catch (error) {
+      feedback.textContent = messageFor(error);
+    } finally {
+      saving = false;
+      render();
+    }
+  });
 
   answerSelect.addEventListener("change", async () => {
     if (config?.phase !== "arranging" || selectedCell === null) return;
