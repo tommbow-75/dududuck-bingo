@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { arrangeRoom, openRoom, placeAnswer } from "./room-helpers.js";
+import { fillAnswers, arrangeRoom, openRoom, placeAnswer } from "./room-helpers.js";
 import { createArrangingRoom, signInApprovedHost } from "./firebase-helpers.js";
 
 const idleLimit = 3 * 60 * 60 * 1000;
@@ -50,7 +50,7 @@ test("本地期限已到時，暫時核對失敗會保持遮蔽並可恢復原�
   test.setTimeout(45_000);
   const link = await openRoom(page);
   const url = await link.getAttribute("href");
-  await page.getByLabel("答案清單", { exact: true }).fill(
+  await fillAnswers(page,
     Array.from({ length: 16 }, (_, index) => `答案 ${index + 1}`).join("\n"),
   );
   await page.getByRole("button", { name: "儲存設定" }).click();

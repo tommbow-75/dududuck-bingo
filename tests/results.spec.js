@@ -45,12 +45,12 @@ test("同次達標者並列獲勝，續玩後成績依最後連線數與入房�
 
     await expect(first.getByText("阿寶、小晴並列獲勝。")).toBeVisible();
     await expect(first.getByRole("status", { name: "連線廣播" }))
-      .toContainText("阿寶新增 2 條線");
+      .toContainText("阿寶完成第 2 條連線（本次新增 2 條）");
     await expect(finish).toBeEnabled();
     await pick.selectOption({ label: "答案 8" });
     await publish.click();
     await expect(third.getByRole("status", { name: "連線廣播" }))
-      .toContainText("小夏新增 1 條線", { timeout: 14_000 });
+      .toContainText("小夏完成第 1 條連線（本次新增 1 條）", { timeout: 14_000 });
     await finish.click();
 
     const spectator = await joinRoom(browser, url, "小花");
@@ -58,7 +58,7 @@ test("同次達標者並列獲勝，續玩後成績依最後連線數與入房�
       await expect(spectator.getByRole("heading", { name: "遊戲已結束" })).toBeVisible();
       await expect(spectator.getByText("目前叫號：答案 8")).toBeVisible();
       await expect(spectator.getByRole("status", { name: "連線廣播" }))
-        .toContainText("小夏新增 1 條線");
+        .toContainText("小夏完成第 1 條連線（本次新增 1 條）");
       const rows = spectator.getByRole("table", { name: "最終成績" }).locator("tbody tr");
       await expect(rows).toHaveCount(3);
       const standings = await Promise.all((await rows.all()).map((row) =>

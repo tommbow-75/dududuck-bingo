@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { openRoom } from "./room-helpers.js";
+import { fillAnswers, openRoom } from "./room-helpers.js";
 import { signIn } from "./firebase-helpers.js";
 
 async function addPlayer(request, roomId, nickname, order) {
@@ -28,7 +28,7 @@ async function openQuotaRoom(page, quota) {
   await page.getByRole("checkbox", { name: "啟用取名次" }).check({ timeout: 5000 });
   await page.getByRole("spinbutton", { name: "取名人數" }).fill(String(quota));
   await page.getByRole("combobox", { name: "叫號模式", exact: true }).selectOption("manual");
-  await page.getByLabel("答案清單", { exact: true }).fill(
+  await fillAnswers(page,
     Array.from({ length: 16 }, (_, index) => `答案 ${index + 1}`).join("\n"),
   );
   await page.getByRole("button", { name: "開放填格" }).click();
@@ -72,7 +72,7 @@ test("取 20 名時末輪 3 人並列第 20 名，22 人全部入榜", async ({ 
 
     await expect(spectator.getByRole("heading", { name: "遊戲已結束" })).toBeVisible();
     await expect(spectator.getByRole("status", { name: "連線廣播" }))
-      .toContainText("末批 3新增 1 條線", { timeout: 14_000 });
+      .toContainText("末批 3完成第 1 條連線（本次新增 1 條）", { timeout: 14_000 });
     const table = spectator.getByRole("table", { name: "最終成績" });
     await expect(table.getByRole("columnheader", { name: "達標名次" })).toBeVisible();
     await expect(table.locator("tbody tr")).toHaveCount(22);

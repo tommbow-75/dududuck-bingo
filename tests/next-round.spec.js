@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { arrangeRoom, placeAnswer } from "./room-helpers.js";
+import { fillAnswers, arrangeRoom, placeAnswer } from "./room-helpers.js";
 import { createArrangingRoom } from "./firebase-helpers.js";
 
 test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", async ({ page, browser }) => {
@@ -31,7 +31,7 @@ test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", as
       await publish.click();
       await expect(player.getByText(`目前叫號：答案 ${index}`, { exact: true })).toBeVisible();
     }
-    await expect(player.getByRole("status", { name: "連線廣播" })).toContainText("阿寶新增 1 條線");
+    await expect(player.getByRole("status", { name: "連線廣播" })).toContainText("阿寶完成第 1 條連線（本次新增 1 條）");
     await page.getByRole("button", { name: "結束遊戲", exact: true }).click();
     const previousResult = spectator.getByRole("table", { name: "最終成績" });
     await expect(previousResult.getByRole("columnheader", { name: "達標名次" })).toBeVisible();
@@ -57,10 +57,12 @@ test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", as
     await expect(spectator.getByText("取 20 名", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "遊戲設定" })
       .getByLabel("叫號模式", { exact: true })).toHaveValue("manual");
-    const answers = page.getByLabel("答案清單", { exact: true });
+    const answers = page.getByRole("group", { name: "答案清單", exact: true });
     const previous = Array.from({ length: 17 }, (_, index) => `答案 ${index + 1}`).join("\n");
-    await expect(answers).toHaveValue(previous);
-    await answers.fill(previous.replace("答案 17", "新答案"));
+    await expect.poll(() => answers.getByRole("textbox").evaluateAll(
+      (inputs) => inputs.map(({ value }) => value),
+    )).toEqual([...previous.split("\n"), ""]);
+    await fillAnswers(page, previous.replace("答案 17", "新答案"));
     await page.getByRole("button", { name: "開放填格" }).click();
 
     for (const member of [player, spectator]) {

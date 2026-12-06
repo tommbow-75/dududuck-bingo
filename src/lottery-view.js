@@ -1,6 +1,7 @@
 import { bindPoolEditor } from "./prize-pool-editor.js";
 import { orderedPools, poolProblems, previewPool } from "./lottery.js";
 import { RoomError } from "./rooms.js";
+import { playConfetti } from "./confetti.js";
 
 const allocationRule = "整池先讓發獎總數最多，總數相同時優先填滿排列較前的獎項，再隨機決定人選。同池每人最多一獎，不同池可再次中獎。為保留窄條件資格，不保證每個合格者或完整分配方案等機率。每池只抽一次，不能撤銷、重抽或補抽。";
 
@@ -35,6 +36,8 @@ export function showLottery(panel, service, room, messageFor, onChange) {
   let connected = false;
   let busy = false;
   let editingId;
+  let resultsLoaded = false;
+  const announced = new Set();
   let readEditor;
 
   function editable() { return room.isHost && config?.phase !== "playing"; }
@@ -42,6 +45,16 @@ export function showLottery(panel, service, room, messageFor, onChange) {
   function currentResult(pool) {
     const result = results[pool.id];
     return result && config && result.revision === config.boardRevision ? result : null;
+  }
+  // 彩炮只以「本畫面開啟後新收到、且屬本局的已保存結果」為依據；首次資料視為舊名單。
+  function announceResults() {
+    for (const [poolId, result] of Object.entries(results)) {
+      const key = `${poolId}:${result.revision}`;
+      if (announced.has(key)) continue;
+      if (config && result.revision !== config.boardRevision) continue;
+      announced.add(key);
+      if (resultsLoaded && (result.prizes ?? []).some((prize) => prize.winnerCount > 0)) playConfetti();
+    }
   }
   function report(error) { feedback.textContent = messageFor(error); }
   function problemList() {
@@ -149,7 +162,13 @@ export function showLottery(panel, service, room, messageFor, onChange) {
     });
   });
   service.watchPrizePools(room.id, (value) => { pools = value; render(); }, report);
-  service.watchLotteryResults(room.id, (value) => { results = value; render(); }, report);
+  service.watchLotteryResults(room.id, (value) => {
+    results = value;
+    if (!resultsLoaded) for (const [poolId, result] of Object.entries(value)) announced.add(`${poolId}:${result.revision}`);
+    announceResults();
+    resultsLoaded = true;
+    render();
+  }, report);
 
   function leaveSummary() {
     const drawn = orderedPools(pools).filter((pool) => currentResult(pool));
@@ -175,6 +194,7 @@ export function showLottery(panel, service, room, messageFor, onChange) {
       config = nextConfig;
       finish = nextFinish;
       connected = hostConnected;
+      announceResults();
       render();
     },
     hasLeaveWarning: () => Boolean(leaveSummary()),

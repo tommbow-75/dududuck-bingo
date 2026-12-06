@@ -95,6 +95,30 @@ textarea {
   gap: 0.5rem;
 }
 
+.answer-editor {
+  min-width: 0;
+  margin: 1rem 0;
+  padding: 0.75rem;
+  border: 1px solid #527063;
+  border-radius: 0.55rem;
+}
+
+.answer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block: 0.5rem;
+}
+
+.answer-row label {
+  flex: 1;
+  min-width: 0;
+}
+
+.answer-row input {
+  margin-bottom: 0;
+}
+
 .setup-resize {
   margin-top: 1rem;
 }
@@ -286,4 +310,32 @@ ul {
     white-space: normal;
     animation: none;
   }
+}
+
+.confetti-burst {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1000;
+}
+
+.confetti-burst i {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 0.5rem;
+  height: 0.9rem;
+  border-radius: 1px;
+  animation: confetti-fly 2.2s cubic-bezier(0.2, 0.7, 0.3, 1) var(--delay, 0ms) both;
+}
+
+@keyframes confetti-fly {
+  0% { transform: translate(0, 0) rotate(0); opacity: 1; }
+  60% { opacity: 1; }
+  100% { transform: translate(var(--x), calc(var(--y) + 110vh)) rotate(var(--spin)); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti-burst { display: none; }
 }

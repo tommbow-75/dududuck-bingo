@@ -35,11 +35,22 @@ export async function arrangeRoom(page, browser, { boardSize = 4, answerCount = 
     await page.getByRole("checkbox", { name: "啟用取名次" }).check();
     await page.getByRole("spinbutton", { name: "取名人數" }).fill(String(placementQuota));
   }
-  await page.getByLabel("答案清單", { exact: true }).fill(
+  await fillAnswers(page,
     Array.from({ length: answerCount }, (_, index) => `答案 ${index + 1}`).join("\n"),
   );
   await page.getByRole("button", { name: "開放填格" }).click();
   return player;
+}
+
+export async function fillAnswers(scope, values) {
+  const answers = Array.isArray(values) ? values : values.split(/\r?\n/);
+  const editor = scope.getByRole("group", { name: "答案清單", exact: true });
+  const inputs = editor.getByRole("textbox");
+  for (const [index, answer] of answers.entries()) await inputs.nth(index).fill(answer);
+  while (await inputs.count() > answers.length + 1) {
+    await editor.getByRole("button", { name: `刪除答案 ${answers.length + 1}`, exact: true }).click();
+  }
+  await inputs.nth(answers.length).fill("");
 }
 
 export async function placeAnswer(page, position, answer) {

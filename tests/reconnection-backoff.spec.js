@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { openRoom } from "./room-helpers.js";
+import { fillAnswers, openRoom } from "./room-helpers.js";
 
 test("初次連線未完成時，重新整理沿用瀏覽器的重試冷卻", async ({ page }) => {
   test.setTimeout(60_000);
@@ -28,7 +28,7 @@ test("驗證拒絕後的頁面事件不會取消人工重試冷卻", async ({ pa
   test.setTimeout(60_000);
   const link = await openRoom(page);
   const url = await link.getAttribute("href");
-  await page.getByLabel("答案清單", { exact: true }).fill(
+  await fillAnswers(page,
     Array.from({ length: 16 }, (_, index) => `答案 ${index + 1}`).join("\n"),
   );
   await page.getByRole("button", { name: "儲存設定" }).click();
@@ -78,7 +78,7 @@ test("期限核對失敗會顯示重試冷卻並以退避間隔接續", async ({
   test.setTimeout(45_000);
   const link = await openRoom(page);
   const url = await link.getAttribute("href");
-  await page.getByLabel("答案清單", { exact: true }).fill(
+  await fillAnswers(page,
     Array.from({ length: 16 }, (_, index) => `答案 ${index + 1}`).join("\n"),
   );
   await page.getByRole("button", { name: "儲存設定" }).click();

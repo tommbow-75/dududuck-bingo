@@ -80,7 +80,9 @@ export function showLineAnnouncements(panel, service, room, onError, onPendingCh
 
   function showEvent(event) {
     const text = document.createElement("span");
-    text.textContent = event.players.map(({ nickname, added }) => `${nickname}新增 ${added} 條線`).join("、");
+    text.textContent = event.players.map(({ nickname, added, total }) => (total === undefined
+      ? `${nickname}新增 ${added} 條線`
+      : `${nickname}完成第 ${total} 條連線（本次新增 ${added} 條）`)).join("、");
     panel.replaceChildren(text);
     panel.hidden = false;
     displayed = true;
