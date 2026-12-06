@@ -5,7 +5,7 @@ import { AppProtectionError } from "./app-check.js";
 import { connectFirebase, FirebaseConfigError } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
 import { showLineAnnouncements } from "./line-announcements.js";
-import { showLineRecords } from "./line-records.js";
+import { showLottery } from "./lottery-view.js";
 import { showLocalTemplates } from "./local-templates.js";
 import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
 import { showRoundCalls } from "./round-calls.js";
@@ -204,7 +204,7 @@ function showRoom(service, room) {
     </section>
     <section class="player-board" aria-label="我的棋盤" hidden></section>
     <section class="game-setup" aria-label="遊戲設定"></section>
-    <section class="line-records" aria-label="跨局連線紀錄" hidden></section>
+    <section class="lottery" aria-label="獎池與抽獎"></section>
   `;
 
   app.querySelector(".room-role").textContent = room.isHost
@@ -217,7 +217,6 @@ function showRoom(service, room) {
   }
 
   const closeButton = app.querySelector(".close-room");
-  let lineRecords;
 
   if (room.isHost) {
     const share = app.querySelector(".share");
@@ -228,15 +227,20 @@ function showRoom(service, room) {
     link.href = roomUrl(room.id);
     share.hidden = false;
 
-    closeButton.addEventListener("click", () => {
-      closeDialog.querySelector(".close-room-description").textContent = lineRecords?.hasUnexportedRecords()
-        ? "尚有未下載的連線紀錄，關閉後會刪除全部遊戲資料。可取消關房，先到成績畫面下載 CSV。"
-        : "關閉後會刪除遊戲資料。";
+    closeButton.addEventListener("click", async () => {
+      if (lottery.hasLeaveWarning()) {
+        const revision = settings?.boardRevision;
+        if (await lottery.confirmLeave("關房") && revision === settings?.boardRevision) await closeCurrentRoom();
+        return;
+      }
       closeDialog.returnValue = "";
       closeDialog.showModal();
     });
     closeDialog.addEventListener("close", async () => {
       if (closeDialog.returnValue !== "confirm") return;
+      await closeCurrentRoom();
+    });
+    async function closeCurrentRoom() {
       closeButton.disabled = true;
       closeFeedback.textContent = "";
       try {
@@ -246,7 +250,7 @@ function showRoom(service, room) {
         closeFeedback.textContent = messageFor(error);
         closeButton.disabled = hostConnected !== true;
       }
-    });
+    }
 
     QRCode.toDataURL(link.href, {
       width: 240,
@@ -279,6 +283,8 @@ function showRoom(service, room) {
 
   nextRound.addEventListener("click", async () => {
     if (nextRound.hidden || nextRound.disabled) return;
+    const revision = settings?.boardRevision;
+    if (!await lottery.confirmLeave("準備下一局") || revision !== settings?.boardRevision) return;
     preparingNextRound = true;
     renderNextRound();
     try {
@@ -306,6 +312,11 @@ function showRoom(service, room) {
   let firstWinners;
   let finish;
   let hostConnected;
+  let lotteryProblems = [];
+  const lottery = showLottery(app.querySelector(".lottery"), service, room, messageFor, (problems) => {
+    lotteryProblems = problems;
+    roundStart?.(settings, eligibleRoomPlayers(room, settings, members), boards, lotteryProblems);
+  });
   const lineAnnouncements = showLineAnnouncements(
     roundStatus.querySelector(".line-marquee"), service, room, showRosterError, (pending) => {
       announcementsPending = pending;
@@ -323,7 +334,6 @@ function showRoom(service, room) {
     const completed = finish && finish.revision === settings?.boardRevision ? finish : null;
     const sequence = calls.at(-1)?.sequence ?? 0;
     const showFinished = completed !== null && completed.sequence <= sequence;
-    lineRecords?.setFinished(showFinished);
     roundStatus.hidden = settings?.phase !== "playing";
     roundHeading.textContent = showFinished ? "遊戲已結束" : "遊戲進行中";
     roundRole.hidden = showFinished;
@@ -336,6 +346,7 @@ function showRoom(service, room) {
     playerBoard(settings, answers, calls);
     lineAnnouncements(settings, calls);
     roundResults(settings, eligibleRoomPlayers(room, settings, members), sequence, firstWinners, completed);
+    lottery.update(settings, completed, hostConnected === true);
   }
 
   function renderRoster() {
@@ -352,14 +363,12 @@ function showRoom(service, room) {
       }
       return item;
     }));
-    roundStart?.(settings, players, boards);
+    roundStart?.(settings, players, boards, lotteryProblems);
   }
 
   function showRosterError(error) {
     rosterStatus.textContent = messageFor(error);
   }
-
-  lineRecords = showLineRecords(app.querySelector(".line-records"), service, room, showRosterError);
 
   service.watchRoomLifetime(room.id, {
     onClose: closeRoomView,
@@ -410,9 +419,9 @@ function showRoom(service, room) {
 
 async function openApp() {
   const session = await connectFirebase();
-  const { database, user, readRoomLifetime, writeOnline, readLineRecords } = session;
+  const { database, user, readRoomLifetime, writeOnline, readOnline } = session;
   observeConnection(database);
-  const service = createRoomService(database, user.uid, { readRoomLifetime, writeOnline, readLineRecords });
+  const service = createRoomService(database, user.uid, { readRoomLifetime, writeOnline, readOnline });
   const roomId = new URLSearchParams(location.search).get("room");
 
   if (roomId === null) {

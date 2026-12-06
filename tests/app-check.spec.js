@@ -60,6 +60,8 @@ test("App Check 驗證通過後，REST 關房與期限核對都帶上驗證憑�
   test.setTimeout(60_000);
   const server = await startProtectedPreview("dist/app-check-rest");
   try {
+    // 必須在頁面建立期限計時器前接管時鐘，避免混用原生與受控計時器。
+    await page.clock.install();
     await mockAttestation(page);
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     await page.goto(origin);
@@ -76,7 +78,8 @@ test("App Check 驗證通過後，REST 關房與期限核對都帶上驗證憑�
     await signInHost(page);
     await page.getByRole("button", { name: "建立房間", exact: true }).click();
     await expect(page.getByRole("link", { name: "房間加入網址" })).toBeVisible();
-    await page.clock.install();
+    // 房主連線註冊完成後，才快轉已建立的房間期限計時。
+    await expect(page.getByRole("button", { name: "關閉房間", exact: true })).toBeEnabled();
     const lifetimeRequest = page.waitForRequest((request) => request.url().includes("/hostUid.json"));
     await page.clock.fastForward(3 * 60 * 60 * 1000 + 1_000);
     expect((await lifetimeRequest).headers()["x-firebase-appcheck"]).toBe("rotated-app-check-token");

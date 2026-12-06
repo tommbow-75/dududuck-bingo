@@ -10,6 +10,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   min-height: 100vh;
   margin: 0;
@@ -207,6 +211,26 @@ ul {
 
 .feedback:empty {
   display: none;
+}
+
+.prize-pool, .prize-editors fieldset {
+  margin-block: 1rem;
+  padding: 0.8rem;
+  border: 1px solid #8bad9c;
+  border-radius: 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+.prize-pool > button {
+  margin: 0.4rem 0.4rem 0 0;
+}
+
+.pool-problems, .pool-shortage {
+  color: #f9d77e;
+}
+
+.lottery-leave-description {
+  white-space: pre-line;
 }
 
 .checking-room > :not(.room-verification) {
