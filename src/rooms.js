@@ -41,6 +41,12 @@ function orderedMembers(snapshot) {
   return members.sort((left, right) => left.joinedAt - right.joinedAt || left.uid.localeCompare(right.uid, "en"));
 }
 
+export const DEFAULT_ROOM_NAME = "同樂賓果";
+
+function normalizeRoomName(value = "") {
+  return value.normalize("NFC").trim() || DEFAULT_ROOM_NAME;
+}
+
 export function createRoomService(database, uid, { readRoomLifetime, writeOnline, readOnline }) {
   const roomsRef = ref(database, "rooms");
   const subscriptions = new Map();
@@ -86,7 +92,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
     return approval.val() === true;
   }
 
-  async function createRoom(initialSettings) {
+  async function createRoom(initialSettings, rawName) {
     const target = push(roomsRef);
     const draft = initialSettings?.boardSize ? setupData(initialSettings, "draft") : {};
     const prizePools = initialSettings?.prizePools ? Object.fromEntries(Object.values(initialSettings.prizePools)
@@ -98,7 +104,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
       }));
       return Object.keys(invalid).length ? [[String(size), invalid]] : [];
     }));
-    await set(target, { hostUid: uid, createdAt: serverTimestamp(), ...draft,
+    await set(target, { hostUid: uid, createdAt: serverTimestamp(), name: normalizeRoomName(rawName), ...draft,
       ...(prizePools && Object.keys(prizePools).length ? { prizePools } : {}),
       ...(Object.keys(invalidPrizePools).length ? { invalidPrizePools } : {}) });
     return { id: target.key, hostUid: uid, isHost: true, membership: null };
@@ -113,6 +119,20 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
 
   function watch(roomId, path, onSnapshot, onError) {
     return trackSubscription(roomId, onValue(child(roomRef(roomId), path), onSnapshot, onError));
+  }
+
+  function watchRoomName(roomId, onName, onError) {
+    return watch(roomId, "name", (snapshot) => onName(snapshot.val() ?? DEFAULT_ROOM_NAME), onError);
+  }
+
+  async function saveRoomName(roomId, rawName) {
+    const session = requireHostConnection(roomId);
+    const configured = (await get(child(roomRef(roomId), "setup"))).exists();
+    await writeOnline(roomId, {
+      name: normalizeRoomName(rawName),
+      ...(configured ? { "setup/hostActivity": serverTimestamp() }
+        : { setup: setupData({ boardSize: 4, winningLines: 1 }, "draft").setup }),
+    }, () => requireHostConnection(roomId, session));
   }
 
   function watchRoomLifetime(roomId, callbacks) {
@@ -577,6 +597,7 @@ export function createRoomService(database, uid, { readRoomLifetime, writeOnline
 
   return {
     canCreateRoom, createRoom, findRoom, joinRoom, watchMembers, saveSetup, setCallMode, setPlacementQuota, watchSetup, watchAnswers,
+    watchRoomName, saveRoomName,
     closeRoom, watchRoomLifetime, stopWatchingRoom,
     connectHost, watchHostPresence,
     resizeBoard, saveBoardCell, watchOwnBoard, watchBoards,

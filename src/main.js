@@ -11,6 +11,7 @@ import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
 import { showRoundCalls } from "./round-calls.js";
 import { showRoundResults } from "./round-results.js";
 import { showRoundStart } from "./round-start.js";
+import { showRoomName } from "./room-name.js";
 import {
   ClosedRoomError,
   createRoomService,
@@ -72,6 +73,8 @@ function showHome(service, session) {
     <h1>同樂賓果</h1>
     <button class="host-login" type="button">Google 登入房主</button>
     <p class="host-identity"></p>
+    <label for="new-room-name">房間名稱</label>
+    <input id="new-room-name" name="roomName" placeholder="同樂賓果">
     <button class="create-room" type="button" disabled>建立房間</button>
     <p role="status" class="feedback"></p>
     <section class="local-templates" aria-label="本機模板"></section>
@@ -107,7 +110,7 @@ function showHome(service, session) {
     button.disabled = true;
     status.textContent = "正在建立房間…";
     try {
-      const room = await service.createRoom(selectedTemplate());
+      const room = await service.createRoom(selectedTemplate(), app.querySelector("#new-room-name").value);
       history.replaceState(null, "", roomUrl(room.id));
       showRoom(service, room);
     } catch (error) {
@@ -210,6 +213,7 @@ function showRoom(service, room) {
   app.querySelector(".room-role").textContent = room.isHost
     ? "房主"
     : room.membership.nickname;
+  const roomName = showRoomName(app.querySelector("header"), service, room, messageFor);
 
   function closeRoomView() {
     service.stopWatchingRoom(room.id);
@@ -400,6 +404,7 @@ function showRoom(service, room) {
     service.connectHost(room.id, (value) => {
       hostConnected = value;
       closeButton.disabled = !value;
+      roomName.setConnected(value);
       renderRound();
     }, showRosterError);
     service.watchBoards(room.id, (value) => {
