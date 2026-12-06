@@ -1,5 +1,6 @@
 import { devices, expect, test } from "@playwright/test";
 import { arrangeRoom, placeAnswer } from "./room-helpers.js";
+import { createArrangingRoom } from "./firebase-helpers.js";
 
 test("同次叫號讓兩人連成一條時，全房收到同一則連線廣播", async ({ page, browser }) => {
   test.setTimeout(75_000);
@@ -27,7 +28,7 @@ test("同次叫號讓兩人連成一條時，全房收到同一則連線廣播",
 
     for (const viewer of [page, first, second]) {
       const marquee = viewer.getByRole("status", { name: "連線廣播" });
-      await expect(marquee).toHaveText("阿寶新增 1 條線、小晴新增 1 條線");
+      await expect(marquee).toHaveText("阿寶完成第 1 條連線（本次新增 1 條）、小晴完成第 1 條連線（本次新增 1 條）");
     }
   } finally {
     await Promise.all([first.close(), second.close()]);
@@ -66,7 +67,7 @@ test("續局等廣播播完，播放前開啟音效能聽到待播廣播", async
       await next.click();
       await expect(player.getByText(`目前叫號：答案 ${answer}`, { exact: true })).toBeVisible();
       if (answer === 4) {
-        await expect(marquee).toHaveText("阿寶新增 1 條線");
+        await expect(marquee).toHaveText("阿寶完成第 1 條連線（本次新增 1 條）");
       }
     }
     await page.getByRole("button", { name: "結束遊戲", exact: true }).click();
@@ -74,12 +75,12 @@ test("續局等廣播播完，播放前開啟音效能聽到待播廣播", async
     await expect(nextRound).toBeDisabled();
     await expect(page.getByText("連線廣播播完後即可準備下一局。")).toBeVisible();
 
-    await expect(marquee).toHaveText("阿寶新增 1 條線");
+    await expect(marquee).toHaveText("阿寶完成第 1 條連線（本次新增 1 條）");
     expect(await played()).toBe(0);
     await enable.click();
     await expect(enable).toBeHidden();
     expect(await played()).toBe(0);
-    await expect(marquee).toHaveText("阿寶新增 2 條線", { timeout: 14_000 });
+    await expect(marquee).toHaveText("阿寶完成第 3 條連線（本次新增 2 條）", { timeout: 14_000 });
     await expect.poll(played).toBe(1);
     await expect(nextRound).toBeEnabled({ timeout: 14_000 });
     await nextRound.click();
@@ -127,11 +128,11 @@ test("5×5 雙對角線合併廣播一次，後續新增橫直線各播放一次
         await expect(marquee).toBeHidden();
       }
       if (answer === 9) {
-        await expect(marquee).toHaveText("阿寶新增 2 條線");
+        await expect(marquee).toHaveText("阿寶完成第 2 條連線（本次新增 2 條）");
         await expect.poll(played).toBe(1);
       }
       if (answer === 12) {
-        await expect(marquee).toHaveText("阿寶新增 1 條線", { timeout: 14_000 });
+        await expect(marquee).toHaveText("阿寶完成第 3 條連線（本次新增 1 條）", { timeout: 14_000 });
         await expect.poll(played).toBe(2);
       }
       if (answer === 15) {
@@ -141,10 +142,36 @@ test("5×5 雙對角線合併廣播一次，後續新增橫直線各播放一次
 
     expect(await played()).toBe(3);
     await page.reload();
-    await expect(marquee).toHaveText("阿寶新增 1 條線", { timeout: 15_000 });
+    await expect(marquee).toHaveText("阿寶完成第 4 條連線（本次新增 1 條）", { timeout: 15_000 });
     await page.getByText("叫號紀錄", { exact: true }).click();
     expect(await played()).toBe(0);
   } finally {
     await player.close();
   }
+});
+
+async function startedRoom(request) {
+  const room = await createArrangingRoom(request, 17);
+  expect((await room.setBoard(16)).ok()).toBeTruthy();
+  expect((await room.start()).ok()).toBeTruthy();
+  const { host, player, roomUrl, options } = room;
+  return (entry) => request.patch(`${roomUrl}.json`, options(host, {
+    "calls/0": 1,
+    lastCall: { answerId: "0", sequence: 1, revision: 0 },
+    lineScore: { sequence: 1, revision: 0, totals: { [player.localId]: 2 }, hasAnnouncement: true },
+    firstWinners: { sequence: 1, revision: 0, players: { [player.localId]: true } },
+    "lineEvents/0": { sequence: 1, revision: 0, players: { 0: { uid: player.localId, nickname: "小夏", added: 1, ...entry } } },
+  }));
+}
+
+test("廣播事件的累計條數必須與該次計分相符", async ({ request }) => {
+  const call = await startedRoom(request);
+  expect((await call({ total: 3 })).status()).toBe(401);
+  expect((await call({ total: 0 })).status()).toBe(401);
+  expect((await call({ total: 2 })).ok()).toBeTruthy();
+});
+
+test("缺少累計數的舊格式廣播事件仍可寫入", async ({ request }) => {
+  const call = await startedRoom(request);
+  expect((await call({})).ok()).toBeTruthy();
 });

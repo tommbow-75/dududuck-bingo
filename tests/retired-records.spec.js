@@ -13,7 +13,7 @@ test("保留本局計分與成績，但不再建立跨局紀錄或提供 CSV 與
       await page.getByRole("button", { name: "下一個", exact: true }).click();
       await expect(player.getByText(`目前叫號：答案 ${answer}`, { exact: true })).toBeVisible();
     }
-    await expect(player.getByRole("status", { name: "連線廣播" })).toContainText("阿寶新增 1 條線");
+    await expect(player.getByRole("status", { name: "連線廣播" })).toContainText("阿寶完成第 1 條連線（本次新增 1 條）");
     await page.getByRole("button", { name: "結束遊戲", exact: true }).click();
     await expect(player.getByRole("table", { name: "最終成績" })).toContainText("阿寶");
     for (const tab of [page, player]) {

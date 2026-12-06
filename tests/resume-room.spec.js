@@ -58,7 +58,7 @@ test("房主離線時不能叫號，原房主回房後從最後叫號接續", as
     for (let answer = 1; answer <= 4; answer += 1) {
       await callAnswer(page, player, answer);
     }
-    await expect(player.getByRole("status", { name: "連線廣播" })).toHaveText("阿寶新增 1 條線");
+    await expect(player.getByRole("status", { name: "連線廣播" })).toHaveText("阿寶完成第 1 條連線（本次新增 1 條）");
     await expect(player.getByText("阿寶獲勝。", { exact: true })).toBeVisible();
 
     await selectAnswer(page, 5);
@@ -79,7 +79,7 @@ test("房主離線時不能叫號，原房主回房後從最後叫號接續", as
     await reopened.goto(url);
     await expect(paused).toBeHidden({ timeout: 20_000 });
     await expect(reopened.getByText("目前叫號：答案 4", { exact: true })).toBeVisible();
-    await expect(reopened.getByRole("status", { name: "連線廣播" })).toHaveText("阿寶新增 1 條線");
+    await expect(reopened.getByRole("status", { name: "連線廣播" })).toHaveText("阿寶完成第 1 條連線（本次新增 1 條）");
     await callAnswer(reopened, player, 5);
     await expect(player.getByText("阿寶獲勝。", { exact: true })).toHaveCount(1);
     await reopened.getByRole("button", { name: "結束遊戲" }).click();

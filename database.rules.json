@@ -197,6 +197,9 @@
                 "added": {
                   ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 4"
                 },
+                "total": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= newData.parent().child('added').val() && newData.val() === newData.parent().parent().parent().parent().parent().child('lineScore/totals').child(newData.parent().child('uid').val()).val()"
+                },
                 "$other": {
                   ".validate": false
                 }
