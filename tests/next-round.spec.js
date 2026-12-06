@@ -31,7 +31,7 @@ test("沿用原房間與 QR Code 續局，保留設定並清除前局進度", as
       await publish.click();
       await expect(player.getByText(`目前叫號：答案 ${index}`, { exact: true })).toBeVisible();
     }
-    await expect(player.getByRole("status", { name: "連線廣播" })).toContainText("阿寶新增 1 條線");
+    await expect(player.getByRole("status", { name: "連線廣播" })).toContainText("阿寶完成第 1 條連線（本次新增 1 條）");
     await page.getByRole("button", { name: "結束遊戲", exact: true }).click();
     const previousResult = spectator.getByRole("table", { name: "最終成績" });
     await expect(previousResult.getByRole("columnheader", { name: "達標名次" })).toBeVisible();

@@ -33,7 +33,7 @@ export function scoreCall(config, players, boards, calledAnswers, answerId) {
     }
 
     totals[uid] = total;
-    if (added > 0) playersWithNewLines.push({ uid, nickname, added });
+    if (added > 0) playersWithNewLines.push({ uid, nickname, added, total });
   }
 
   return { totals, playersWithNewLines };
