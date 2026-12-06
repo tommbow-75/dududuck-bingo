@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # 06：玩家遊戲設定預設折疊
 
@@ -16,3 +16,4 @@ Status: ready-for-agent
 
 - 2026-12-06：使用者確認七票拆分，發布為可實作工單。
 - 2026-12-06：實作完成。非房主（玩家、旁觀者）的遊戲設定改為 `<details class="setup-collapse">`，預設折疊；面板只渲染一次、之後原地更新，因此即時資料更新不會收起已展開的設定。房主畫面不變。新增 `tests/collapsed-settings.spec.js`（預設折疊、展開收起、展開後叫號仍展開、不顯示房主操作），並在既有非房主斷言前加入 `expandSettings` 輔助。`npm run build` 與全套 `npm test` 通過。
+- 2026-12-06：整合分支完成審查與修正（字幕只播一次、房名長度上限、一鍵填格階段提示），全套測試 102 項通過，工單結案。

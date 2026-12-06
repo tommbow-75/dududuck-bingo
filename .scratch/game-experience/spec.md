@@ -1,6 +1,6 @@
 # 遊戲操作與現場回饋改善
 
-Status: ready-for-agent
+Status: resolved
 
 ## 目的與依據
 
