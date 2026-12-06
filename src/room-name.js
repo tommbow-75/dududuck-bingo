@@ -1,3 +1,5 @@
+import { MAX_ROOM_NAME_LENGTH } from "./rooms.js";
+
 export function showRoomName(header, service, room, messageFor) {
   const heading = header.querySelector("h1");
   const feedback = document.createElement("p");
@@ -21,6 +23,7 @@ export function showRoomName(header, service, room, messageFor) {
       <button type="submit" disabled>儲存房間名稱</button>
     `;
     input = form.elements.roomName;
+    input.maxLength = MAX_ROOM_NAME_LENGTH;
     button = form.querySelector("button");
     form.addEventListener("submit", async (event) => {
       event.preventDefault();

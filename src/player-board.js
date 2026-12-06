@@ -131,7 +131,12 @@ export function showPlayerBoard(panel, service, room, messageFor, onRole) {
   }
 
   fill.addEventListener("click", async () => {
-    if (saving || config?.phase !== "arranging" || hasCompleteBoard(config, board)) return;
+    if (saving) return;
+    if (config?.phase !== "arranging") {
+      feedback.textContent = "目前不是填格階段，無法使用一鍵填格。";
+      return;
+    }
+    if (hasCompleteBoard(config, board)) return;
     saving = true;
     feedback.textContent = "";
     render();

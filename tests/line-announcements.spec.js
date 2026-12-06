@@ -35,6 +35,48 @@ test("同次叫號讓兩人連成一條時，全房收到同一則連線廣播",
   }
 });
 
+test("連線廣播只完整滾動一次、音效只播一次，播完收起，重新整理後的最近廣播也只播一次", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const player = await arrangeRoom(page, browser, { answerCount: 16 });
+  try {
+    await player.addInitScript(() => {
+      window.playedLineSounds = 0;
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (...args) {
+        start.apply(this, args);
+        window.playedLineSounds += 1;
+      };
+    });
+    await player.reload();
+    for (let position = 1; position <= 16; position += 1) {
+      await placeAnswer(player, position, `答案 ${position}`);
+    }
+    await page.getByRole("button", { name: "開始遊戲", exact: true }).click();
+    await expect(player.getByText("你正在參賽。")).toBeVisible();
+    await page.evaluate(() => { Math.random = () => 0; });
+    const marquee = player.getByRole("status", { name: "連線廣播" });
+    const next = page.getByRole("button", { name: "下一個", exact: true });
+    for (let answer = 1; answer <= 4; answer += 1) {
+      await next.click();
+      await expect(player.getByText(`目前叫號：答案 ${answer}`, { exact: true })).toBeVisible();
+    }
+
+    await expect(marquee).toHaveText("阿寶完成第 1 條連線（本次新增 1 條）");
+    expect(await marquee.locator("span").evaluate((span) => getComputedStyle(span).animationIterationCount)).toBe("1");
+    await expect(marquee).toBeHidden({ timeout: 14_000 });
+    expect(await player.evaluate(() => window.playedLineSounds)).toBe(1);
+
+    await player.reload();
+    await expect(marquee).toHaveText("阿寶完成第 1 條連線（本次新增 1 條）");
+    await expect(marquee).toBeHidden({ timeout: 14_000 });
+    await next.click();
+    await expect(player.getByText("目前叫號：答案 5", { exact: true })).toBeVisible();
+    await expect(marquee).toBeHidden();
+  } finally {
+    await player.close();
+  }
+});
+
 test("續局等廣播播完，播放前開啟音效能聽到待播廣播", async ({ page, browser }) => {
   test.setTimeout(90_000);
   const player = await arrangeRoom(page, browser, { answerCount: 16 });

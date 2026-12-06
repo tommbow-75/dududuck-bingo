@@ -71,6 +71,7 @@ export function showLineAnnouncements(panel, service, room, onError, onPendingCh
   let mostRecentQueued = 0;
   let displayed = false;
   let advanceTimer;
+  let historyTimer;
   const queue = [];
 
   function renderSoundOption() {
@@ -88,12 +89,23 @@ export function showLineAnnouncements(panel, service, room, onError, onPendingCh
     displayed = true;
   }
 
+  function showHistory(event) {
+    showEvent(event);
+    historyTimer = setTimeout(() => {
+      historyTimer = undefined;
+      panel.hidden = true;
+    }, marqueeDuration);
+  }
+
   function advanceQueue() {
     if (advanceTimer === undefined && panel.isConnected && queue.length > 0) {
+      clearTimeout(historyTimer);
+      historyTimer = undefined;
       showEvent(queue.shift());
       sound.play();
       advanceTimer = setTimeout(() => {
         advanceTimer = undefined;
+        if (queue.length === 0) panel.hidden = true;
         advanceQueue();
       }, marqueeDuration);
     }
@@ -106,6 +118,8 @@ export function showLineAnnouncements(panel, service, room, onError, onPendingCh
     if (revision !== nextRevision) {
       clearTimeout(advanceTimer);
       advanceTimer = undefined;
+      clearTimeout(historyTimer);
+      historyTimer = undefined;
       revision = nextRevision;
       mostRecentQueued = 0;
       displayed = false;
@@ -132,7 +146,7 @@ export function showLineAnnouncements(panel, service, room, onError, onPendingCh
     const latest = confirmed.at(-1);
     if (latest) mostRecentQueued = Math.max(mostRecentQueued, latest.sequence);
     if (!displayed && latestHistory && queue.length === 0) {
-      showEvent(latestHistory);
+      showHistory(latestHistory);
     }
     advanceQueue();
   }

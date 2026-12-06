@@ -101,3 +101,24 @@ for (const change of ["手動填格", "更換棋盤尺寸"]) {
     }
   });
 }
+
+test("階段已不是填格時強行觸發一鍵填格，顯示提示且不改棋盤", async ({ page, browser }) => {
+  const player = await arrangeRoom(page, browser, { answerCount: 16 });
+  try {
+    for (let position = 1; position <= 16; position += 1) {
+      await placeAnswer(player, position, `答案 ${position}`);
+    }
+    await page.getByRole("button", { name: "開始遊戲", exact: true }).click();
+    await expect(player.getByText("你正在參賽。", { exact: true })).toBeVisible();
+    await player.evaluate(() => {
+      const button = document.querySelector(".fill-board");
+      button.hidden = false;
+      button.disabled = false;
+      button.click();
+    });
+    await expect(player.locator(".player-board .feedback")).toHaveText("目前不是填格階段，無法使用一鍵填格。");
+    await expect(player.getByRole("button", { name: "第 1 格：答案 1", exact: true })).toBeVisible();
+  } finally {
+    await player.close();
+  }
+});

@@ -3,7 +3,7 @@ const pieceCount = 36;
 const lifetime = 2600;
 
 // 播放一次彩炮；減少動態效果偏好下不播放。彩炮不攔截操作、播完即移除。
-export function playConfetti(root = document.body) {
+export function playConfetti() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
   const burst = document.createElement("div");
   burst.className = "confetti-burst";
@@ -17,7 +17,7 @@ export function playConfetti(root = document.body) {
     piece.style.background = colors[index % colors.length];
     burst.append(piece);
   }
-  root.append(burst);
+  document.body.append(burst);
   setTimeout(() => burst.remove(), lifetime);
   return burst;
 }

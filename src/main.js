@@ -15,8 +15,10 @@ import { showRoomName } from "./room-name.js";
 import {
   ClosedRoomError,
   createRoomService,
+  DEFAULT_ROOM_NAME,
   eligibleRoomPlayers,
   MAX_NICKNAME_LENGTH,
+  MAX_ROOM_NAME_LENGTH,
   RoomError,
 } from "./rooms.js";
 import "./styles.css";
@@ -70,11 +72,11 @@ function roomVerificationFeedback() {
 
 function showHome(service, session) {
   app.innerHTML = `
-    <h1>同樂賓果</h1>
+    <h1>${DEFAULT_ROOM_NAME}</h1>
     <button class="host-login" type="button">Google 登入房主</button>
     <p class="host-identity"></p>
     <label for="new-room-name">房間名稱</label>
-    <input id="new-room-name" name="roomName" placeholder="同樂賓果">
+    <input id="new-room-name" name="roomName" placeholder="${DEFAULT_ROOM_NAME}" maxlength="${MAX_ROOM_NAME_LENGTH}">
     <button class="create-room" type="button" disabled>建立房間</button>
     <p role="status" class="feedback"></p>
     <section class="local-templates" aria-label="本機模板"></section>
@@ -171,7 +173,7 @@ function showJoin(service, room) {
 function showRoom(service, room) {
   app.innerHTML = `
     <header>
-      <h1>同樂賓果</h1>
+      <h1>${DEFAULT_ROOM_NAME}</h1>
       <p class="room-role"></p>
     </header>
     <section class="share" hidden aria-label="邀請玩家">

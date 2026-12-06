@@ -441,7 +441,7 @@
         "name": {
           ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists()) && data.parent().child('createdAt').isNumber() && now - (data.parent().child('setup/hostActivity').isNumber() ? data.parent().child('setup/hostActivity').val() : data.parent().child('createdAt').val()) < 10800000",
           ".write": "auth != null && data.parent().child('hostUid').val() === auth.uid && newData.exists() && data.parent().child('createdAt').isNumber() && now - (data.parent().child('setup/hostActivity').isNumber() ? data.parent().child('setup/hostActivity').val() : data.parent().child('createdAt').val()) < 10800000",
-          ".validate": "newData.isString() && newData.val().length > 0"
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30"
         }
       }
     },

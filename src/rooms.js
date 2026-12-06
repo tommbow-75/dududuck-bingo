@@ -16,6 +16,7 @@ import { observeRoomLifetime } from "./room-lifetime.js";
 import { drawPool, incompatiblePrizeIndexes, orderedPools, poolCompatibilityWrites, poolProblems } from "./lottery.js";
 
 export const MAX_NICKNAME_LENGTH = 32;
+export const MAX_ROOM_NAME_LENGTH = 30;
 const roomIdPattern = /^[A-Za-z0-9_-]{20}$/;
 const invalidKey = /[.#$\[\]/\x00-\x1F\x7F]/u;
 

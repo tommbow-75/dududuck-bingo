@@ -44,6 +44,9 @@ test("房間名稱沿用房間權限與期限，舊房間可補上名稱", async
   expect((await rename(outsider, "外人偷改名稱")).status()).toBe(401);
   expect((await rename(host, "尾牙 #1")).ok()).toBeTruthy();
   expect(await (await read(player)).json()).toBe("尾牙 #1");
+  expect((await rename(host, "字".repeat(30))).ok()).toBeTruthy();
+  expect((await rename(host, "字".repeat(31))).status()).toBe(401);
+  expect((await rename(host, "尾牙 #1")).ok()).toBeTruthy();
   expect((await rename(host, "")).status()).toBe(401);
   expect((await rename(host, { text: "不是字串" })).status()).toBe(401);
   expect((await rename(host, null)).status()).toBe(401);
@@ -103,4 +106,20 @@ test("沒有名稱的舊房間在玩家畫面顯示預設名稱", async ({ page,
   await page.getByLabel("暱稱").fill("小晴");
   await page.getByRole("button", { name: "加入房間" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("同樂賓果");
+});
+
+test("開房與房內的房間名稱輸入框限制長度", async ({ page }) => {
+  await page.goto("/");
+  await signInHost(page);
+  const homeInput = page.getByLabel("房間名稱", { exact: true });
+  await expect(homeInput).toHaveAttribute("maxlength", "30");
+  await homeInput.fill("字".repeat(40));
+  expect(await homeInput.inputValue()).toBe("字".repeat(30));
+  await page.getByRole("button", { name: "建立房間", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("字".repeat(30));
+
+  const roomInput = page.getByLabel("房間名稱", { exact: true });
+  await expect(roomInput).toHaveAttribute("maxlength", "30");
+  await roomInput.fill("字".repeat(40));
+  expect(await roomInput.inputValue()).toBe("字".repeat(30));
 });

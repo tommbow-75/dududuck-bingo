@@ -297,7 +297,7 @@ ul {
   box-sizing: content-box;
   padding-inline-start: 100%;
   white-space: nowrap;
-  animation: line-marquee var(--line-marquee-duration, 9s) linear infinite;
+  animation: line-marquee var(--line-marquee-duration, 9s) linear 1 forwards;
 }
 
 @keyframes line-marquee {
