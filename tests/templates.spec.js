@@ -101,6 +101,74 @@ test("獎池模板換瀏覽器登入同一帳號仍可套用", async ({ page, br
   }
 });
 
+async function fillPool(form, name) {
+  await form.getByLabel("獎池名稱").fill(name);
+  await form.getByLabel("獎項名稱").fill(`${name}獎品`);
+}
+
+test("獎池模板草稿可直接刪除多加的獎池，存下的順序照畫面排列", async ({ page }) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "新增獎池模板", exact: true }).click();
+  await page.getByLabel("獎池模板名稱").fill("刪過的獎池");
+  const pools = page.getByRole("form", { name: "模板獎池設定" });
+  const remove = page.getByRole("button", { name: "刪除獎池", exact: true });
+  const addPool = page.getByRole("button", { name: "再加一個獎池", exact: true });
+  await expect(remove).toHaveCount(0);
+  await fillPool(pools.nth(0), "甲池");
+  await addPool.click();
+  await expect(remove).toHaveCount(2);
+  await addPool.click();
+  await fillPool(pools.nth(2), "丙池");
+
+  await pools.nth(1).getByRole("button", { name: "刪除獎池" }).click();
+  await expect(pools).toHaveCount(2);
+  await expect(pools.nth(0).getByLabel("獎池名稱")).toHaveValue("甲池");
+  await expect(pools.nth(1).getByLabel("獎項名稱")).toHaveValue("丙池獎品");
+  await addPool.click();
+  await fillPool(pools.nth(2), "丁池");
+
+  await page.getByRole("button", { name: "儲存獎池模板" }).click();
+  await expect(page.getByText("獎池模板已儲存。", { exact: true })).toBeVisible();
+  await page.getByLabel("開房獎池模板").selectOption({ label: "刪過的獎池" });
+  await page.getByRole("button", { name: "建立房間", exact: true }).click();
+  await expect(page.getByRole("article")).toHaveText([/甲池/, /丙池/, /丁池/]);
+});
+
+test("取消編輯收合獎池模板編輯區並丟棄整份草稿", async ({ page }) => {
+  await openHome(page);
+  const open = page.getByRole("button", { name: "新增獎池模板", exact: true });
+  const cancel = page.getByRole("button", { name: "取消編輯", exact: true });
+  const name = page.getByLabel("獎池模板名稱");
+  const pools = page.getByRole("form", { name: "模板獎池設定" });
+  await open.click();
+  await name.fill("不要的草稿");
+  await fillPool(pools.nth(0), "甲池");
+  await page.getByRole("button", { name: "再加一個獎池", exact: true }).click();
+  await page.getByRole("button", { name: "儲存獎池模板" }).click();
+  await expect(page.getByText("請輸入獎池名稱。")).toBeVisible();
+
+  await cancel.click();
+  await expect(name).toBeHidden();
+  await expect(page.getByText("請輸入獎池名稱。")).toBeHidden();
+  await open.click();
+  await expect(name).toHaveValue("");
+  await expect(pools).toHaveCount(1);
+  await expect(pools.getByLabel("獎池名稱")).toHaveValue("");
+  await expect(pools.getByLabel("獎項名稱")).toHaveValue("");
+  await expect(page.getByLabel("開房獎池模板").getByRole("option")).toHaveText(["不套用獎池模板"]);
+});
+
+test("獎池模板儲存失敗時指出是第幾個獎池", async ({ page }) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "新增獎池模板", exact: true }).click();
+  await page.getByLabel("獎池模板名稱").fill("缺名稱");
+  await fillPool(page.getByRole("form", { name: "模板獎池設定" }), "甲池");
+  await page.getByRole("button", { name: "再加一個獎池", exact: true }).click();
+  await page.getByRole("button", { name: "儲存獎池模板" }).click();
+  await expect(page.locator(".prize-template-feedback")).toHaveText(
+    "第 2 獎池：請輸入獎池名稱。 第 2 獎池：第 1 獎項請輸入名稱。",
+  );});
+
 test("同瀏覽器的兩個分頁各自儲存模板時會保留兩份", async ({ page, context }) => {
   await openHome(page);
   const second = await context.newPage();

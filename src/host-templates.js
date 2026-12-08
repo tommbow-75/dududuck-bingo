@@ -105,8 +105,11 @@ function showPrizePoolTemplates(panel, store, messageFor) {
     <div class="prize-template-editor" hidden>
       <label>獎池模板名稱<input class="prize-template-name"></label>
       <div class="template-pool-editors"></div>
-      <button type="button" class="add-template-pool">新增模板獎池</button>
-      <button type="button" class="save-prize-template">儲存獎池模板</button>
+      <div class="setup-actions">
+        <button type="button" class="add-template-pool">再加一個獎池</button>
+        <button type="button" class="save-prize-template">儲存獎池模板</button>
+        <button type="button" class="cancel-prize-template">取消編輯</button>
+      </div>
     </div>
     <p class="prize-template-feedback feedback" role="status"></p>
   `;
@@ -117,7 +120,8 @@ function showPrizePoolTemplates(panel, store, messageFor) {
   const feedback = container.querySelector(".prize-template-feedback");
   const nameInput = container.querySelector(".prize-template-name");
   let templates = new Map();
-  let readers = [];
+  // 依畫面順序保存各獎池表單的讀取函式。
+  const readers = new Map();
   function render(selected = select.value) {
     select.replaceChildren(new Option("不套用獎池模板", ""),
       ...[...templates].map(([key, { name }]) => new Option(name, key)));
@@ -134,39 +138,64 @@ function showPrizePoolTemplates(panel, store, messageFor) {
     form.setAttribute("aria-label", "模板獎池設定");
     form.noValidate = true;
     poolEditors.append(form);
-    readers.push(bindPoolEditor(form, { order: readers.length }));
+    readers.set(form, bindPoolEditor(form));
     form.querySelector(":scope > .setup-actions").hidden = true;
     form.addEventListener("submit", (event) => event.preventDefault());
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-template-pool";
+    remove.textContent = "刪除獎池";
+    remove.addEventListener("click", () => {
+      readers.delete(form);
+      form.remove();
+      showRemoveButtons();
+    });
+    form.append(remove);
+    showRemoveButtons();
+  }
+  // 草稿至少保留一個獎池。
+  function showRemoveButtons() {
+    for (const form of readers.keys()) form.querySelector(".remove-template-pool").hidden = readers.size === 1;
   }
   container.querySelector(".add-prize-template").addEventListener("click", () => {
     editor.hidden = !editor.hidden;
-    if (!readers.length) addPool();
+    if (!readers.size) addPool();
   });
   container.querySelector(".add-template-pool").addEventListener("click", addPool);
+  function discardDraft() {
+    editor.hidden = true;
+    readers.clear();
+    poolEditors.replaceChildren();
+    nameInput.value = "";
+  }
+  const cancel = container.querySelector(".cancel-prize-template");
+  cancel.addEventListener("click", () => {
+    discardDraft();
+    feedback.textContent = "";
+  });
   const save = container.querySelector(".save-prize-template");
   save.addEventListener("click", async () => {
     try {
       const name = nameInput.value.normalize("NFC").trim();
       if (!name) throw new RoomError("請輸入獎池模板名稱。");
       if ([...templates.values()].some((template) => template.name === name)) throw new RoomError("這個獎池模板名稱已存在。");
-      const pools = readers.map((read) => read());
-      const problems = pools.flatMap((pool) => poolProblems(pool, 5));
+      const pools = [...readers.values()].map((read, order) => ({ ...read(), order }));
+      const problems = pools.flatMap((pool, index) =>
+        poolProblems(pool, 5).map((message) => `第 ${index + 1} 獎池：${message}`));
       if (problems.length) throw new RoomError(problems.join(" "));
       const key = crypto.randomUUID();
       const template = { name, prizePools: Object.fromEntries(pools.map((pool) => [pool.id, pool])) };
-      save.disabled = true;
+      // 儲存中不可取消，否則完成時會清掉之後新開的草稿。
+      save.disabled = cancel.disabled = true;
       feedback.textContent = "正在儲存獎池模板…";
       await store.save("prizes", key, template);
       render(key);
-      editor.hidden = true;
-      readers = [];
-      poolEditors.replaceChildren();
-      nameInput.value = "";
+      discardDraft();
       feedback.textContent = "獎池模板已儲存。";
     } catch (error) {
       feedback.textContent = error instanceof RoomError ? messageFor(error) : "無法儲存獎池模板，請確認連線後再試。";
     } finally {
-      save.disabled = false;
+      save.disabled = cancel.disabled = false;
     }
   });
   return { selected: () => templates.get(select.value)?.prizePools, stop };
