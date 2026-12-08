@@ -3,46 +3,104 @@ import { RoomError } from "./rooms.js";
 import { bindPoolEditor, framePool } from "./prize-pool-editor.js";
 import { poolProblems } from "./lottery.js";
 
-export function showHostTemplates(panel, store, messageFor) {
-  panel.innerHTML = `
-    <h2>答案模板</h2>
-    <label for="opening-template">開房模板</label>
-    <select id="opening-template"></select>
-    <button type="button" class="add-template" aria-expanded="false" aria-controls="template-editor">新增模板</button>
-    <form id="template-editor" aria-label="新增遊戲模板" hidden novalidate>
-      <label for="template-name">模板名稱</label>
-      <input id="template-name" name="templateName" required>
-      ${settingsFields("template")}
-      <button type="submit">儲存模板</button>
-    </form>
-    <p role="status" class="feedback"></p>
+// 模板下拉選單、旁邊的刪除操作與刪除前的確認。
+function templatePicker(selectId) {
+  return `
+    <div class="template-picker">
+      <select id="${selectId}"></select>
+      <button type="button" class="delete-template">刪除模板</button>
+    </div>
+    <dialog aria-label="刪除模板">
+      <p class="delete-template-description"></p>
+      <form method="dialog" class="setup-actions">
+        <button value="cancel">取消</button>
+        <button value="confirm">確認刪除</button>
+      </form>
+    </dialog>
   `;
+}
 
-  const select = panel.querySelector("select");
-  const add = panel.querySelector(".add-template");
-  const form = panel.querySelector("form");
-  const feedback = panel.querySelector("[role='status']");
-  const settings = bindSettingsFields(form);
+function bindTemplatePicker(container, { store, kind, noun, feedback }) {
+  const select = container.querySelector(".template-picker select");
+  const remove = container.querySelector(".delete-template");
+  const dialog = container.querySelector("dialog");
   let templates = new Map();
+  let pending;
 
-  function renderOptions(selected = select.value) {
+  function render(selected = select.value) {
     select.replaceChildren(
-      new Option("不套用模板", ""),
+      new Option(`不套用${noun}`, ""),
       ...Array.from(templates, ([key, { name }]) => new Option(name, key)),
     );
-    select.value = selected;
+    // 選中的模板可能已在別處刪除。
+    select.value = templates.has(selected) ? selected : "";
+    remove.disabled = !select.value;
   }
+
+  render();
+  const stop = store.watch(kind, (value) => {
+    templates = value;
+    render();
+  }, () => { feedback.textContent = `無法讀取房主帳號中的${noun}。`; });
+
+  select.addEventListener("change", () => { remove.disabled = !select.value; });
+  remove.addEventListener("click", () => {
+    pending = select.value;
+    dialog.querySelector(".delete-template-description").textContent =
+      `確定要刪除${noun}「${templates.get(pending).name}」嗎？刪除後無法復原。`;
+    dialog.returnValue = "";
+    dialog.showModal();
+  });
+  dialog.addEventListener("close", async () => {
+    if (dialog.returnValue !== "confirm") return;
+    const key = pending;
+    feedback.textContent = `正在刪除${noun}…`;
+    try {
+      await store.delete(kind, key);
+      feedback.textContent = `${noun}已刪除。`;
+    } catch {
+      // 伺服器拒絕時模板會回到清單，重新選回以便再試。
+      if (!select.value) render(key);
+      feedback.textContent = `無法刪除${noun}，請確認連線後再試。`;
+    }
+  });
+
+  return {
+    render,
+    stop,
+    names: () => Array.from(templates.values(), ({ name }) => name),
+    selected: () => templates.get(select.value),
+  };
+}
+
+export function showHostTemplates(panel, store, messageFor) {
+  panel.innerHTML = `
+    <div class="answer-templates" role="group" aria-labelledby="answer-templates-heading">
+      <h2 id="answer-templates-heading">答案模板</h2>
+      <label for="opening-template">開房模板</label>
+      ${templatePicker("opening-template")}
+      <button type="button" class="add-template" aria-expanded="false" aria-controls="template-editor">新增模板</button>
+      <form id="template-editor" aria-label="新增遊戲模板" hidden novalidate>
+        <label for="template-name">模板名稱</label>
+        <input id="template-name" name="templateName" required>
+        ${settingsFields("template")}
+        <button type="submit">儲存模板</button>
+      </form>
+      <p role="status" class="feedback"></p>
+    </div>
+  `;
+
+  const add = panel.querySelector(".add-template");
+  const form = panel.querySelector("#template-editor");
+  const feedback = panel.querySelector("[role='status']");
+  const settings = bindSettingsFields(form);
+  const picker = bindTemplatePicker(panel.querySelector(".answer-templates"),
+    { store, kind: "answers", noun: "模板", feedback });
 
   function showForm(open) {
     form.hidden = !open;
     add.setAttribute("aria-expanded", String(open));
   }
-
-  renderOptions();
-  const stopAnswers = store.watch("answers", (value) => {
-    templates = value;
-    renderOptions();
-  }, () => { feedback.textContent = "無法讀取房主帳號中的模板。"; });
 
   add.addEventListener("click", () => {
     showForm(form.hidden);
@@ -55,7 +113,7 @@ export function showHostTemplates(panel, store, messageFor) {
     try {
       const name = form.elements.templateName.value.normalize("NFC").trim();
       if (!name) throw new RoomError("請輸入模板名稱。");
-      if (Array.from(templates.values()).some((template) => template.name === name)) {
+      if (picker.names().includes(name)) {
         throw new RoomError("這個模板名稱已存在。");
       }
       const key = crypto.randomUUID();
@@ -63,7 +121,7 @@ export function showHostTemplates(panel, store, messageFor) {
       submit.disabled = true;
       feedback.textContent = "正在儲存模板…";
       await store.save("answers", key, template);
-      renderOptions(key);
+      picker.render(key);
       form.reset();
       settings.fill();
       showForm(false);
@@ -83,12 +141,12 @@ export function showHostTemplates(panel, store, messageFor) {
   });
   return {
     selected() {
-      const settings = templates.get(select.value)?.settings;
+      const settings = picker.selected()?.settings;
       const prizePools = pools.selected();
       return settings || prizePools ? { ...settings, ...(prizePools ? { prizePools } : {}) } : undefined;
     },
     stop() {
-      stopAnswers();
+      picker.stop();
       pools.stop();
     },
   };
@@ -97,10 +155,12 @@ export function showHostTemplates(panel, store, messageFor) {
 function showPrizePoolTemplates(panel, store, messageFor) {
   const container = document.createElement("div");
   container.className = "prize-templates";
+  container.setAttribute("role", "group");
+  container.setAttribute("aria-labelledby", "prize-templates-heading");
   container.innerHTML = `
-    <h2>獎池模板</h2>
+    <h2 id="prize-templates-heading">獎池模板</h2>
     <label for="opening-prize-template">開房獎池模板</label>
-    <select id="opening-prize-template"></select>
+    ${templatePicker("opening-prize-template")}
     <button type="button" class="add-prize-template">新增獎池模板</button>
     <div class="prize-template-editor" hidden>
       <label>獎池模板名稱<input class="prize-template-name"></label>
@@ -114,24 +174,13 @@ function showPrizePoolTemplates(panel, store, messageFor) {
     <p class="prize-template-feedback feedback" role="status"></p>
   `;
   panel.append(container);
-  const select = container.querySelector("select");
   const editor = container.querySelector(".prize-template-editor");
   const poolEditors = container.querySelector(".template-pool-editors");
   const feedback = container.querySelector(".prize-template-feedback");
   const nameInput = container.querySelector(".prize-template-name");
-  let templates = new Map();
+  const picker = bindTemplatePicker(container, { store, kind: "prizes", noun: "獎池模板", feedback });
   // 依畫面順序保存各獎池表單的讀取函式。
   const readers = new Map();
-  function render(selected = select.value) {
-    select.replaceChildren(new Option("不套用獎池模板", ""),
-      ...[...templates].map(([key, { name }]) => new Option(name, key)));
-    select.value = selected;
-  }
-  render();
-  const stop = store.watch("prizes", (value) => {
-    templates = value;
-    render();
-  }, () => { feedback.textContent = "無法讀取房主帳號中的獎池模板。"; });
 
   function addPool() {
     const form = document.createElement("form");
@@ -181,7 +230,7 @@ function showPrizePoolTemplates(panel, store, messageFor) {
     try {
       const name = nameInput.value.normalize("NFC").trim();
       if (!name) throw new RoomError("請輸入獎池模板名稱。");
-      if ([...templates.values()].some((template) => template.name === name)) throw new RoomError("這個獎池模板名稱已存在。");
+      if (picker.names().includes(name)) throw new RoomError("這個獎池模板名稱已存在。");
       const pools = [...readers.values()].map((read, order) => ({ ...read(), order }));
       const problems = pools.flatMap((pool, index) =>
         poolProblems(pool, 5).map((message) => `第 ${index + 1} 獎池：${message}`));
@@ -192,7 +241,7 @@ function showPrizePoolTemplates(panel, store, messageFor) {
       save.disabled = cancel.disabled = true;
       feedback.textContent = "正在儲存獎池模板…";
       await store.save("prizes", key, template);
-      render(key);
+      picker.render(key);
       discardDraft();
       feedback.textContent = "獎池模板已儲存。";
     } catch (error) {
@@ -201,5 +250,5 @@ function showPrizePoolTemplates(panel, store, messageFor) {
       save.disabled = cancel.disabled = false;
     }
   });
-  return { selected: () => templates.get(select.value)?.prizePools, stop };
+  return { selected: () => picker.selected()?.prizePools, stop: picker.stop };
 }

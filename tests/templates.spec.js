@@ -184,6 +184,155 @@ test("獎池模板儲存失敗時指出是第幾個獎池", async ({ page }) => 
     "第 2 獎池：請輸入獎池名稱。 第 2 獎池：第 1 獎項請輸入名稱。",
   );});
 
+test("答案模板確認後才刪除，刪除後同帳號的其他分頁與瀏覽器都看不到", async ({ page, context, browser }) => {
+  const account = await openHome(page);
+  await saveAnswerTemplate(page, "打錯的模板");
+  const area = page.getByRole("group", { name: "答案模板", exact: true });
+  const select = area.getByLabel("開房模板", { exact: true });
+  const remove = area.getByRole("button", { name: "刪除模板", exact: true });
+  const dialog = page.getByRole("dialog", { name: "刪除模板" });
+  await select.selectOption("");
+  await expect(remove).toBeDisabled();
+  await select.selectOption({ label: "打錯的模板" });
+
+  const second = await context.newPage();
+  let later;
+  try {
+    await second.goto("/");
+    await second.getByLabel("開房模板", { exact: true }).selectOption({ label: "打錯的模板" });
+
+    await remove.click();
+    await expect(dialog).toContainText("打錯的模板");
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(select.getByRole("option")).toHaveText(["不套用模板", "打錯的模板"]);
+
+    await remove.click();
+    await dialog.getByRole("button", { name: "確認刪除" }).click();
+    await expect(page.getByText("模板已刪除。", { exact: true })).toBeVisible();
+    later = await otherDevice(browser, account);
+    for (const device of [page, second, later]) {
+      const deviceArea = device.getByRole("group", { name: "答案模板", exact: true });
+      const options = deviceArea.getByLabel("開房模板", { exact: true });
+      await expect(options.getByRole("option")).toHaveText(["不套用模板"]);
+      await expect(options).toHaveValue("");
+      await expect(deviceArea.getByRole("button", { name: "刪除模板", exact: true })).toBeDisabled();
+      await expectNoSideScroll(device);
+    }
+  } finally {
+    await second.close();
+    await later?.close();
+  }
+});
+
+async function savePrizeTemplate(page, name) {
+  await page.getByRole("button", { name: "新增獎池模板", exact: true }).click();
+  await page.getByLabel("獎池模板名稱").fill(name);
+  await fillPool(page.getByRole("form", { name: "模板獎池設定" }), "甲池");
+  await page.getByRole("button", { name: "儲存獎池模板" }).click();
+  await expect(page.getByText("獎池模板已儲存。", { exact: true })).toBeVisible();
+}
+
+test("獎池模板確認後才刪除，另一瀏覽器也看不到，其他模板保留", async ({ page, browser }) => {
+  const account = await openHome(page);
+  await savePrizeTemplate(page, "留下的獎池");
+  await savePrizeTemplate(page, "過期的獎池");
+  const area = page.getByRole("group", { name: "獎池模板", exact: true });
+  const select = area.getByLabel("開房獎池模板");
+  const remove = area.getByRole("button", { name: "刪除模板", exact: true });
+  const dialog = page.getByRole("dialog", { name: "刪除模板" });
+  await select.selectOption("");
+  await expect(remove).toBeDisabled();
+  await select.selectOption({ label: "過期的獎池" });
+
+  await remove.click();
+  await expect(dialog).toContainText("過期的獎池");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(select.getByRole("option")).toHaveCount(3);
+
+  await remove.click();
+  await dialog.getByRole("button", { name: "確認刪除" }).click();
+  await expect(page.getByText("獎池模板已刪除。", { exact: true })).toBeVisible();
+  await expect(select).toHaveValue("");
+  await expect(remove).toBeDisabled();
+  const later = await otherDevice(browser, account);
+  try {
+    for (const device of [page, later]) {
+      await expect(device.getByLabel("開房獎池模板").getByRole("option")).toHaveText(["不套用獎池模板", "留下的獎池"]);
+    }
+  } finally {
+    await later.close();
+  }
+});
+
+// 攔下 Realtime Database 連線，讓刪除模板的寫入像被伺服器拒絕；其他訊息照常轉送。
+async function rejectTemplateDeletes(page) {
+  const state = { rejecting: true };
+  await page.routeWebSocket(/\/\.ws\?/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const request = state.rejecting && String(message).startsWith("{") ? JSON.parse(message).d : undefined;
+      if (request?.a === "p" && request.b.d === null && request.b.p.startsWith("/hostTemplates/")) {
+        socket.send(JSON.stringify({ t: "d", d: { r: request.r, b: { s: "permission_denied", d: "Permission denied" } } }));
+      } else server.send(message);
+    });
+  });
+  return state;
+}
+
+test("刪除模板失敗時顯示訊息，模板仍在且可再試一次", async ({ page }) => {
+  const connection = await rejectTemplateDeletes(page);
+  await openHome(page);
+  await saveAnswerTemplate(page, "刪不掉的模板");
+  const area = page.getByRole("group", { name: "答案模板", exact: true });
+  const select = area.getByLabel("開房模板", { exact: true });
+  const remove = area.getByRole("button", { name: "刪除模板", exact: true });
+  const confirm = page.getByRole("dialog", { name: "刪除模板" }).getByRole("button", { name: "確認刪除" });
+
+  await remove.click();
+  await confirm.click();
+  await expect(area.getByText("無法刪除模板，請確認連線後再試。", { exact: true })).toBeVisible();
+  await expect(select.getByRole("option")).toHaveText(["不套用模板", "刪不掉的模板"]);
+  await expect(select.locator("option:checked")).toHaveText("刪不掉的模板");
+
+  connection.rejecting = false;
+  await remove.click();
+  await confirm.click();
+  await expect(area.getByText("模板已刪除。", { exact: true })).toBeVisible();
+  await expect(select.getByRole("option")).toHaveText(["不套用模板"]);
+});
+
+test("刪除模板不影響已用它開出的房間", async ({ page, context }) => {
+  await openHome(page);
+  await saveAnswerTemplate(page, "用過的模板");
+  await savePrizeTemplate(page, "用過的獎池");
+  const home = await context.newPage();
+  try {
+    await home.goto("/");
+    await page.getByRole("button", { name: "建立房間", exact: true }).click();
+    await expect(page.getByRole("article", { name: "甲池" })).toContainText("甲池獎品");
+
+    for (const [group, name, done] of [["答案模板", "用過的模板", "模板已刪除。"], ["獎池模板", "用過的獎池", "獎池模板已刪除。"]]) {
+      const area = home.getByRole("group", { name: group, exact: true });
+      await area.getByRole("combobox").first().selectOption({ label: name });
+      await area.getByRole("button", { name: "刪除模板", exact: true }).click();
+      await home.getByRole("dialog", { name: "刪除模板" }).getByRole("button", { name: "確認刪除" }).click();
+      await expect(area.getByText(done, { exact: true })).toBeVisible();
+    }
+
+    await page.reload();
+    await expect(page.getByRole("article", { name: "甲池" })).toContainText("甲池獎品");
+    const answers = page.getByRole("region", { name: "遊戲設定" })
+      .getByRole("group", { name: "答案清單", exact: true }).getByRole("textbox");
+    await expect(answers).toHaveCount(17);
+    await expect(answers.nth(0)).toHaveValue("答案 1");
+    await expect(answers.nth(15)).toHaveValue("答案 16");
+  } finally {
+    await home.close();
+  }
+});
+
 test("同瀏覽器的兩個分頁各自儲存模板時會保留兩份", async ({ page, context }) => {
   await openHome(page);
   const second = await context.newPage();

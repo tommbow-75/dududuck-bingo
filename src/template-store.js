@@ -1,5 +1,5 @@
 // 房主模板保存在 hostTemplates/<uid>，跟著房主帳號走；answers 為答案模板，prizes 為獎池模板。
-import { child, get, onValue, ref, set, update } from "firebase/database";
+import { child, get, onValue, ref, remove, set, update } from "firebase/database";
 
 const migratedKey = "dududuck-bingo:templates-migrated";
 const legacyKey = "dududuck-bingo:templates";
@@ -39,6 +39,10 @@ export function createTemplateStore(database, uid) {
 
     save(kind, id, template) {
       return set(child(root, `${kind}/${id}`), template);
+    },
+
+    delete(kind, id) {
+      return remove(child(root, `${kind}/${id}`));
     },
 
     // 每個瀏覽器只搬一次，原本的本機資料保留不刪。
