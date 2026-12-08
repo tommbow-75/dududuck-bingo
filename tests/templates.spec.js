@@ -182,7 +182,8 @@ test("獎池模板儲存失敗時指出是第幾個獎池", async ({ page }) => 
   await page.getByRole("button", { name: "儲存獎池模板" }).click();
   await expect(page.locator(".prize-template-feedback")).toHaveText(
     "第 2 獎池：請輸入獎池名稱。 第 2 獎池：第 1 獎項請輸入名稱。",
-  );});
+  );
+});
 
 test("答案模板確認後才刪除，刪除後同帳號的其他分頁與瀏覽器都看不到", async ({ page, context, browser }) => {
   const account = await openHome(page);
@@ -202,7 +203,7 @@ test("答案模板確認後才刪除，刪除後同帳號的其他分頁與瀏�
     await second.getByLabel("開房模板", { exact: true }).selectOption({ label: "打錯的模板" });
 
     await remove.click();
-    await expect(dialog).toContainText("打錯的模板");
+    await expect(dialog).toContainText("答案模板「打錯的模板」");
     await dialog.getByRole("button", { name: "取消" }).click();
     await expect(dialog).toBeHidden();
     await expect(select.getByRole("option")).toHaveText(["不套用模板", "打錯的模板"]);
@@ -266,19 +267,46 @@ test("獎池模板確認後才刪除，另一瀏覽器也看不到，其他模�
   }
 });
 
-// 攔下 Realtime Database 連線，讓刪除模板的寫入像被伺服器拒絕；其他訊息照常轉送。
-async function rejectTemplateDeletes(page) {
-  const state = { rejecting: true };
+// 攔下送往 Realtime Database 的模板請求；intercept 回傳 true 表示由它處理，不立即轉送。
+async function interceptTemplateRequests(page, intercept) {
   await page.routeWebSocket(/\/\.ws\?/, (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((message) => {
-      const request = state.rejecting && String(message).startsWith("{") ? JSON.parse(message).d : undefined;
-      if (request?.a === "p" && request.b.d === null && request.b.p.startsWith("/hostTemplates/")) {
-        socket.send(JSON.stringify({ t: "d", d: { r: request.r, b: { s: "permission_denied", d: "Permission denied" } } }));
-      } else server.send(message);
+      const request = String(message).startsWith("{") ? JSON.parse(message).d : undefined;
+      const handled = request?.b?.p?.startsWith("/hostTemplates/")
+        && intercept(request, socket, () => server.send(message));
+      if (!handled) server.send(message);
     });
   });
+}
+
+// 讓刪除模板的寫入像被伺服器拒絕。
+async function rejectTemplateDeletes(page) {
+  const state = { rejecting: true };
+  await interceptTemplateRequests(page, (request, socket) => {
+    if (!state.rejecting || request.a !== "p" || request.b.d !== null) return false;
+    socket.send(JSON.stringify({ t: "d", d: { r: request.r, b: { s: "permission_denied", d: "Permission denied" } } }));
+    return true;
+  });
   return state;
+}
+
+// 扣住指定動作的模板請求（q 是讀取清單，p 是寫入），呼叫 release 才送出。
+async function holdTemplateRequests(page, action) {
+  const held = [];
+  let holding = true;
+  await interceptTemplateRequests(page, (request, socket, forward) => {
+    if (!holding || request.a !== action) return false;
+    held.push(forward);
+    return true;
+  });
+  return {
+    held,
+    release() {
+      holding = false;
+      for (const forward of held.splice(0)) forward();
+    },
+  };
 }
 
 test("刪除模板失敗時顯示訊息，模板仍在且可再試一次", async ({ page }) => {
@@ -301,6 +329,142 @@ test("刪除模板失敗時顯示訊息，模板仍在且可再試一次", async
   await confirm.click();
   await expect(area.getByText("模板已刪除。", { exact: true })).toBeVisible();
   await expect(select.getByRole("option")).toHaveText(["不套用模板"]);
+});
+
+const offlineMessage = "目前未連線，請恢復連線後再試。";
+
+// 以管理者身分讀寫某房主的模板，供預先放資料與核對結果。
+async function templateData(request, account, path, data) {
+  const url = `http://127.0.0.1:9000/hostTemplates/${account.localId}/${path}.json`;
+  const options = { params: { ns: "demo-dududuck-bingo-default-rtdb" }, headers: { Authorization: "Bearer owner" } };
+  const response = data ? await request.put(url, { ...options, data }) : await request.get(url, options);
+  expect(response.ok()).toBeTruthy();
+  return response.json();
+}
+
+test("離線時儲存模板不送出寫入，草稿保留且仍可取消，恢復連線後可再儲存", async ({ page, context, browser }) => {
+  test.setTimeout(60_000);
+  const account = await openHome(page);
+  const answers = page.getByRole("group", { name: "答案模板", exact: true });
+  const prizes = page.getByRole("group", { name: "獎池模板", exact: true });
+  await answers.getByRole("button", { name: "新增模板", exact: true }).click();
+  const editor = page.getByRole("form", { name: "新增遊戲模板" });
+  await editor.getByLabel("模板名稱").fill("離線的模板");
+  await fillAnswers(editor, Array.from({ length: 16 }, (_, index) => `答案 ${index + 1}`));
+  await prizes.getByRole("button", { name: "新增獎池模板", exact: true }).click();
+  await page.getByLabel("獎池模板名稱").fill("離線的獎池");
+  await fillPool(page.getByRole("form", { name: "模板獎池設定" }), "甲池");
+
+  await context.setOffline(true);
+  await editor.getByRole("button", { name: "儲存模板" }).click();
+  await expect(answers.getByText(offlineMessage, { exact: true })).toBeVisible();
+  await expect(editor.getByLabel("模板名稱")).toHaveValue("離線的模板");
+  await expect(answers.getByLabel("開房模板", { exact: true }).getByRole("option")).toHaveText(["不套用模板"]);
+  await prizes.getByRole("button", { name: "儲存獎池模板" }).click();
+  await expect(prizes.getByText(offlineMessage, { exact: true })).toBeVisible();
+  await expect(page.getByLabel("獎池模板名稱")).toHaveValue("離線的獎池");
+  await expect(prizes.getByLabel("開房獎池模板").getByRole("option")).toHaveText(["不套用獎池模板"]);
+  await prizes.getByRole("button", { name: "取消編輯" }).click();
+  await expect(page.getByLabel("獎池模板名稱")).toBeHidden();
+
+  await context.setOffline(false);
+  await expect(async () => {
+    await editor.getByRole("button", { name: "儲存模板" }).click();
+    await expect(answers.getByText("模板已儲存。", { exact: true })).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  const later = await otherDevice(browser, account);
+  try {
+    await expect(later.getByLabel("開房模板", { exact: true }).getByRole("option"))
+      .toHaveText(["不套用模板", "離線的模板"]);
+    await expect(later.getByLabel("開房獎池模板").getByRole("option")).toHaveText(["不套用獎池模板"]);
+  } finally {
+    await later.close();
+  }
+});
+
+test("離線時刪除模板不送出寫入，兩種模板都保留", async ({ page, context, browser }) => {
+  test.setTimeout(60_000);
+  const account = await openHome(page);
+  await saveAnswerTemplate(page, "保住的模板");
+  await savePrizeTemplate(page, "保住的獎池");
+  const confirm = page.getByRole("dialog", { name: "刪除模板" }).getByRole("button", { name: "確認刪除" });
+  const areas = [["答案模板", "保住的模板", "不套用模板"], ["獎池模板", "保住的獎池", "不套用獎池模板"]];
+
+  await context.setOffline(true);
+  for (const [group, name, none] of areas) {
+    const area = page.getByRole("group", { name: group, exact: true });
+    const select = area.getByRole("combobox").first();
+    await select.selectOption({ label: name });
+    await area.getByRole("button", { name: "刪除模板", exact: true }).click();
+    await confirm.click();
+    await expect(area.getByText(offlineMessage, { exact: true })).toBeVisible();
+    await expect(select.getByRole("option")).toHaveText([none, name]);
+    await expect(select.locator("option:checked")).toHaveText(name);
+  }
+
+  await context.setOffline(false);
+  const later = await otherDevice(browser, account);
+  try {
+    for (const [group, name, none] of areas) {
+      const area = later.getByRole("group", { name: group, exact: true });
+      await expect(area.getByRole("combobox").first().getByRole("option")).toHaveText([none, name]);
+    }
+  } finally {
+    await later.close();
+  }
+});
+
+test("獎池模板儲存進行中整個草稿鎖住，完成後新草稿可再編輯", async ({ page }) => {
+  const writes = await holdTemplateRequests(page, "p");
+  await openHome(page);
+  const open = page.getByRole("button", { name: "新增獎池模板", exact: true });
+  const area = page.getByRole("group", { name: "獎池模板", exact: true });
+  await open.click();
+  await page.getByLabel("獎池模板名稱").fill("儲存中的獎池");
+  const pool = page.getByRole("form", { name: "模板獎池設定" });
+  await fillPool(pool, "甲池");
+  await area.getByRole("button", { name: "儲存獎池模板" }).click();
+  await expect.poll(() => writes.held.length).toBe(1);
+
+  for (const label of ["獎池模板名稱", "獎池名稱", "獎項名稱", "中獎人數", "最終連線數"]) {
+    await expect(area.getByLabel(label, { exact: true })).toBeDisabled();
+  }
+  // 下拉選單的 label 文字含選項內容，不能用完全比對。
+  await expect(area.getByLabel("比較符號")).toBeDisabled();
+  for (const name of ["新增獎項", "刪除獎項", "再加一個獎池", "儲存獎池模板", "取消編輯"]) {
+    await expect(area.getByRole("button", { name, exact: true })).toBeDisabled();
+  }
+
+  writes.release();
+  await expect(area.getByText("獎池模板已儲存。", { exact: true })).toBeVisible();
+  await open.click();
+  await expect(page.getByLabel("獎池模板名稱")).toBeEditable();
+  await expect(pool.getByLabel("獎池名稱")).toBeEditable();
+  await expect(area.getByRole("button", { name: "儲存獎池模板" })).toBeEnabled();
+});
+
+test("模板清單載入完成前不能儲存，載入後同名檢查有效", async ({ page, request }) => {
+  const reads = await holdTemplateRequests(page, "q");
+  const account = await signInApprovedHost(request);
+  await templateData(request, account, "answers/seed", { name: "已有的模板", settings: { boardSize: 4 } });
+  await templateData(request, account, "prizes/seed", { name: "已有的獎池", prizePools: { p: { id: "p" } } });
+  await openHome(page, account);
+  await expect.poll(() => reads.held.length).toBe(2);
+
+  await page.getByRole("button", { name: "新增模板", exact: true }).click();
+  await page.getByRole("button", { name: "新增獎池模板", exact: true }).click();
+  const saveAnswer = page.getByRole("button", { name: "儲存模板" });
+  const savePrize = page.getByRole("button", { name: "儲存獎池模板" });
+  await expect(saveAnswer).toBeDisabled();
+  await expect(savePrize).toBeDisabled();
+
+  reads.release();
+  await page.getByRole("form", { name: "新增遊戲模板" }).getByLabel("模板名稱").fill("已有的模板");
+  await saveAnswer.click();
+  await expect(page.getByText("這個模板名稱已存在。", { exact: true })).toBeVisible();
+  await page.getByLabel("獎池模板名稱").fill("已有的獎池");
+  await savePrize.click();
+  await expect(page.getByText("這個獎池模板名稱已存在。", { exact: true })).toBeVisible();
 });
 
 test("刪除模板不影響已用它開出的房間", async ({ page, context }) => {
@@ -386,6 +550,53 @@ test("原本存在瀏覽器的模板在房主登入後搬到帳號，只搬一�
     await oldPhone.close();
     await later.close();
   }
+});
+
+const legacySettings = (label) => ({ boardSize: 4, winningLines: 1, callMode: "random", placementQuota: 0,
+  answers: Array.from({ length: 16 }, (_, index) => `${label} ${index + 1}`) });
+// 已上線版本為最早格式產生的 ID。
+const deployedId = (name) => `legacy-${Array.from(name, (character) => character.codePointAt(0).toString(16)).join("-")}`;
+
+// 在只有舊版本機模板的瀏覽器登入，回傳帳號上最後存下的答案模板。
+async function migrateLegacy(page, request, account, legacy, count) {
+  await page.goto("/");
+  await page.evaluate((value) => localStorage.setItem("dududuck-bingo:templates", JSON.stringify(value)), legacy);
+  await page.reload();
+  await signInHost(page, true, account);
+  await expect(page.getByLabel("開房模板", { exact: true }).getByRole("option")).toHaveCount(count + 1);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("dududuck-bingo:templates-migrated")))
+    .toBe(account.localId);
+  return templateData(request, account, "answers");
+}
+
+test("最早格式的同名模板兩筆都搬到帳號，已搬過的那筆不重複", async ({ page, browser, request }) => {
+  test.setTimeout(60_000);
+  const legacy = ["第一版", "第二版"].map((label) => ({ name: "同名", settings: legacySettings(label) }));
+  const summary = (saved) => Object.values(saved).map(({ name, settings }) => `${name}:${settings.answers[0]}`).sort();
+  const both = ["同名:第一版 1", "同名（2）:第二版 1"].sort();
+
+  const fresh = await migrateLegacy(page, request, await signInApprovedHost(request), legacy, 2);
+  expect(summary(fresh)).toEqual(both);
+
+  // 已上線版本只留下後面那筆，並取名「同名（2）」。
+  const account = await signInApprovedHost(request);
+  await templateData(request, account, `answers/${deployedId("同名")}`, { ...legacy[1], name: "同名（2）" });
+  const other = await browser.newPage(devices["Pixel 7"]);
+  try {
+    expect(summary(await migrateLegacy(other, request, account, legacy, 2))).toEqual(both);
+  } finally {
+    await other.close();
+  }
+});
+
+test("最早格式名稱極長的模板也能搬到帳號，寫得進去的名稱沿用原 ID", async ({ page, request }) => {
+  // 第一個名稱的原 ID 還寫得進資料庫，第二個超過路徑上限。
+  const names = ["長".repeat(130), "超".repeat(300), "短名"];
+  const legacy = names.map((name) => ({ name, settings: legacySettings("答案") }));
+  const saved = await migrateLegacy(page, request, await signInApprovedHost(request), legacy, 3);
+  expect(Object.values(saved).map(({ name }) => name).sort()).toEqual([...names].sort());
+  expect(saved[deployedId(names[0])].name).toBe(names[0]);
+  expect(saved[deployedId(names[2])].name).toBe(names[2]);
 });
 
 test("未登入房主帳號時提示登入後才能使用模板", async ({ page }) => {

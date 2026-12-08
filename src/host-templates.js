@@ -20,7 +20,8 @@ function templatePicker(selectId) {
   `;
 }
 
-function bindTemplatePicker(container, { store, kind, noun, feedback }) {
+// term 是刪除確認使用的正式名稱；save 在清單載入完成前停用，否則同名檢查沒有依據。
+function bindTemplatePicker(container, { store, kind, noun, term = noun, save, feedback }) {
   const select = container.querySelector(".template-picker select");
   const remove = container.querySelector(".delete-template");
   const dialog = container.querySelector("dialog");
@@ -38,16 +39,21 @@ function bindTemplatePicker(container, { store, kind, noun, feedback }) {
   }
 
   render();
+  save.disabled = true;
+  let loaded = false;
   const stop = store.watch(kind, (value) => {
     templates = value;
     render();
+    // 只在首次載入時啟用，之後清單變動不可解除儲存中的停用。
+    if (!loaded) save.disabled = false;
+    loaded = true;
   }, () => { feedback.textContent = `無法讀取房主帳號中的${noun}。`; });
 
   select.addEventListener("change", () => { remove.disabled = !select.value; });
   remove.addEventListener("click", () => {
     pending = select.value;
     dialog.querySelector(".delete-template-description").textContent =
-      `確定要刪除${noun}「${templates.get(pending).name}」嗎？刪除後無法復原。`;
+      `確定要刪除${term}「${templates.get(pending).name}」嗎？刪除後無法復原。`;
     dialog.returnValue = "";
     dialog.showModal();
   });
@@ -58,10 +64,10 @@ function bindTemplatePicker(container, { store, kind, noun, feedback }) {
     try {
       await store.delete(kind, key);
       feedback.textContent = `${noun}已刪除。`;
-    } catch {
+    } catch (error) {
       // 伺服器拒絕時模板會回到清單，重新選回以便再試。
       if (!select.value) render(key);
-      feedback.textContent = `無法刪除${noun}，請確認連線後再試。`;
+      feedback.textContent = error instanceof RoomError ? error.message : `無法刪除${noun}，請確認連線後再試。`;
     }
   });
 
@@ -95,7 +101,7 @@ export function showHostTemplates(panel, store, messageFor) {
   const feedback = panel.querySelector("[role='status']");
   const settings = bindSettingsFields(form);
   const picker = bindTemplatePicker(panel.querySelector(".answer-templates"),
-    { store, kind: "answers", noun: "模板", feedback });
+    { store, kind: "answers", noun: "模板", term: "答案模板", save: form.querySelector("[type='submit']"), feedback });
 
   function showForm(open) {
     form.hidden = !open;
@@ -148,6 +154,7 @@ export function showHostTemplates(panel, store, messageFor) {
     stop() {
       picker.stop();
       pools.stop();
+      store.close();
     },
   };
 }
@@ -162,7 +169,7 @@ function showPrizePoolTemplates(panel, store, messageFor) {
     <label for="opening-prize-template">開房獎池模板</label>
     ${templatePicker("opening-prize-template")}
     <button type="button" class="add-prize-template">新增獎池模板</button>
-    <div class="prize-template-editor" hidden>
+    <fieldset class="prize-template-editor" hidden>
       <label>獎池模板名稱<input class="prize-template-name"></label>
       <div class="template-pool-editors"></div>
       <div class="setup-actions">
@@ -170,7 +177,7 @@ function showPrizePoolTemplates(panel, store, messageFor) {
         <button type="button" class="save-prize-template">儲存獎池模板</button>
         <button type="button" class="cancel-prize-template">取消編輯</button>
       </div>
-    </div>
+    </fieldset>
     <p class="prize-template-feedback feedback" role="status"></p>
   `;
   panel.append(container);
@@ -178,7 +185,8 @@ function showPrizePoolTemplates(panel, store, messageFor) {
   const poolEditors = container.querySelector(".template-pool-editors");
   const feedback = container.querySelector(".prize-template-feedback");
   const nameInput = container.querySelector(".prize-template-name");
-  const picker = bindTemplatePicker(container, { store, kind: "prizes", noun: "獎池模板", feedback });
+  const save = container.querySelector(".save-prize-template");
+  const picker = bindTemplatePicker(container, { store, kind: "prizes", noun: "獎池模板", save, feedback });
   // 依畫面順序保存各獎池表單的讀取函式。
   const readers = new Map();
 
@@ -190,23 +198,26 @@ function showPrizePoolTemplates(panel, store, messageFor) {
     readers.set(form, bindPoolEditor(form));
     form.querySelector(":scope > .setup-actions").hidden = true;
     form.addEventListener("submit", (event) => event.preventDefault());
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "remove-template-pool";
-    remove.textContent = "刪除獎池";
-    remove.addEventListener("click", () => {
+    arrangePools();
+  }
+  function removeButton(form) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "remove-template-pool";
+    button.textContent = "刪除獎池";
+    button.addEventListener("click", () => {
       readers.delete(form);
       form.remove();
       arrangePools();
     });
-    framePool(form, readers.size - 1).append(remove);
-    arrangePools();
+    return button;
   }
-  // 依畫面順序重新編號上色；草稿至少保留一個獎池。
+  // 依畫面順序框選、編號、上色，新獎池在此補上刪除鈕；草稿至少保留一個獎池。
   function arrangePools() {
     [...readers.keys()].forEach((form, index) => {
-      framePool(form, index);
-      form.querySelector(".remove-template-pool").hidden = readers.size === 1;
+      const heading = framePool(form, index);
+      const remove = heading.querySelector(".remove-template-pool") ?? heading.appendChild(removeButton(form));
+      remove.hidden = readers.size === 1;
     });
   }
   container.querySelector(".add-prize-template").addEventListener("click", () => {
@@ -225,7 +236,6 @@ function showPrizePoolTemplates(panel, store, messageFor) {
     discardDraft();
     feedback.textContent = "";
   });
-  const save = container.querySelector(".save-prize-template");
   save.addEventListener("click", async () => {
     try {
       const name = nameInput.value.normalize("NFC").trim();
@@ -237,8 +247,8 @@ function showPrizePoolTemplates(panel, store, messageFor) {
       if (problems.length) throw new RoomError(problems.join(" "));
       const key = crypto.randomUUID();
       const template = { name, prizePools: Object.fromEntries(pools.map((pool) => [pool.id, pool])) };
-      // 儲存中不可取消，否則完成時會清掉之後新開的草稿。
-      save.disabled = cancel.disabled = true;
+      // 儲存中鎖住整個草稿，否則完成時清掉草稿會連同期間的修改一起丟失。
+      editor.disabled = true;
       feedback.textContent = "正在儲存獎池模板…";
       await store.save("prizes", key, template);
       picker.render(key);
@@ -247,7 +257,7 @@ function showPrizePoolTemplates(panel, store, messageFor) {
     } catch (error) {
       feedback.textContent = error instanceof RoomError ? messageFor(error) : "無法儲存獎池模板，請確認連線後再試。";
     } finally {
-      save.disabled = cancel.disabled = false;
+      editor.disabled = false;
     }
   });
   return { selected: () => picker.selected()?.prizePools, stop: picker.stop };

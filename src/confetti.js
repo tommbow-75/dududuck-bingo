@@ -3,10 +3,8 @@ const pieceCount = 80;
 const lifetime = 4000;
 const fadeOut = 600;
 
-// 左右下角各一門彩炮往上噴再飄落；速度以 280×540 畫面為基準，依實際畫面放大。
-function createPieces(width, height) {
-  const scaleX = width / 280;
-  const scaleY = height / 540;
+// 左右下角各一門彩炮往上噴再飄落。
+function createPieces(width, height, scale) {
   return Array.from({ length: pieceCount }, (_, index) => {
     const fromLeft = index % 2 === 0;
     return {
@@ -15,8 +13,8 @@ function createPieces(width, height) {
       height: 11 + Math.random() * 8,
       x: fromLeft ? 0 : width,
       y: height,
-      vx: (fromLeft ? 1 : -1) * (40 + Math.random() * 250) * scaleX,
-      vy: -(450 + Math.random() * 650) * scaleY,
+      vx: (fromLeft ? 1 : -1) * (40 + Math.random() * 250) * scale.x,
+      vy: -(450 + Math.random() * 650) * scale.y,
       angle: Math.random() * 6,
       spin: Math.random() * 10 - 5,
       phase: Math.random() * 6,
@@ -60,7 +58,9 @@ export function playConfetti() {
   canvas.height = height * devicePixelRatio;
   const context = canvas.getContext("2d");
   context.scale(devicePixelRatio, devicePixelRatio);
-  const pieces = createPieces(width, height);
+  // 速度以 280×540 畫面為基準，依實際畫面放大。
+  const scale = { x: width / 280, y: height / 540 };
+  const pieces = createPieces(width, height, scale);
   let start;
   let previous;
 
@@ -73,7 +73,7 @@ export function playConfetti() {
     context.globalAlpha = Math.max(0, Math.min(1, (lifetime - time * 1000) / fadeOut));
     for (const piece of pieces) {
       if (time < piece.delay) continue;
-      movePiece(piece, time, step, height / 540);
+      movePiece(piece, time, step, scale.y);
       drawPiece(context, piece, time);
     }
     if (canvas.isConnected) requestAnimationFrame(frame);

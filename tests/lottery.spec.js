@@ -315,6 +315,9 @@ test("房內獎池編輯表單標示該獎池在清單中的序號與底色，�
   const editor = page.getByRole("form", { name: "獎池設定" });
   await page.getByRole("button", { name: "新增獎池", exact: true }).click();
   await expectPoolFrame(editor, 4, "黃");
+  const above = await editor.getByRole("button", { name: "新增獎項" }).boundingBox();
+  const below = await editor.getByRole("button", { name: "公布獎池" }).boundingBox();
+  expect(below.y - (above.y + above.height)).toBeGreaterThanOrEqual(8);
   await editor.getByRole("button", { name: "取消編輯" }).click();
 
   await page.getByRole("article", { name: "乙池" }).getByRole("button", { name: "編輯獎池" }).click();

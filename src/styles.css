@@ -111,6 +111,18 @@ textarea {
   cursor: default;
 }
 
+/* fieldset 只用來一次停用整個草稿，不呈現外框。 */
+.prize-template-editor {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.add-prize + .setup-actions {
+  margin-top: 0.75rem;
+}
+
 .answer-editor {
   min-width: 0;
   margin: 1rem 0;
