@@ -256,12 +256,35 @@ ul {
   display: none;
 }
 
-.prize-pool, .prize-editors fieldset {
+.pool-frame, .prize-editors fieldset {
   margin-block: 1rem;
   padding: 0.8rem;
   border: 1px solid #8bad9c;
   border-radius: 0.6rem;
   overflow-wrap: anywhere;
+}
+
+.pool-frame {
+  border: 2px solid var(--pool-edge);
+  background: var(--pool-fill);
+}
+
+.pool-frame[data-tone="0"] { --pool-fill: #3d3a1f; --pool-edge: #f6cf66; }
+.pool-frame[data-tone="1"] { --pool-fill: #1f3a4a; --pool-edge: #7cc4e8; }
+.pool-frame[data-tone="2"] { --pool-fill: #472a35; --pool-edge: #f09ab5; }
+
+.pool-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.pool-heading p {
+  margin: 0;
+  font-weight: 700;
 }
 
 .prize-pool > button {

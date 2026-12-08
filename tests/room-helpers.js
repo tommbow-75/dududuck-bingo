@@ -42,6 +42,31 @@ export async function arrangeRoom(page, browser, { boardSize = 4, answerCount = 
   return player;
 }
 
+// D64 選定的三種獎池顏色：[底色, 框色]。
+const poolTones = {
+  黃: ["rgb(61, 58, 31)", "rgb(246, 207, 102)"],
+  藍: ["rgb(31, 58, 74)", "rgb(124, 196, 232)"],
+  紅: ["rgb(71, 42, 53)", "rgb(240, 154, 181)"],
+};
+
+export async function expectPoolFrame(pool, number, tone) {
+  const [fill, edge] = poolTones[tone];
+  await expect(pool.getByText(`第 ${number} 獎池`, { exact: true })).toBeVisible();
+  await expect(pool).toHaveCSS("background-color", fill);
+  await expect(pool).toHaveCSS("border-top-color", edge);
+  await expect(pool).toHaveCSS("border-top-width", "2px");
+}
+
+export async function expectPoolFrames(pools, tones) {
+  await expect(pools).toHaveCount(tones.length);
+  for (const [index, tone] of tones.entries()) await expectPoolFrame(pools.nth(index), index + 1, tone);
+}
+
+export async function expectNoSideScroll(page) {
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize().width);
+}
+
 export async function fillAnswers(scope, values) {
   const answers = Array.isArray(values) ? values : values.split(/\r?\n/);
   const editor = scope.getByRole("group", { name: "答案清單", exact: true });

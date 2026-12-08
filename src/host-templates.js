@@ -1,6 +1,6 @@
 import { bindSettingsFields, settingsFields } from "./game-setup.js";
 import { RoomError } from "./rooms.js";
-import { bindPoolEditor } from "./prize-pool-editor.js";
+import { bindPoolEditor, framePool } from "./prize-pool-editor.js";
 import { poolProblems } from "./lottery.js";
 
 export function showHostTemplates(panel, store, messageFor) {
@@ -148,14 +148,17 @@ function showPrizePoolTemplates(panel, store, messageFor) {
     remove.addEventListener("click", () => {
       readers.delete(form);
       form.remove();
-      showRemoveButtons();
+      arrangePools();
     });
-    form.append(remove);
-    showRemoveButtons();
+    framePool(form, readers.size - 1).append(remove);
+    arrangePools();
   }
-  // 草稿至少保留一個獎池。
-  function showRemoveButtons() {
-    for (const form of readers.keys()) form.querySelector(".remove-template-pool").hidden = readers.size === 1;
+  // 依畫面順序重新編號上色；草稿至少保留一個獎池。
+  function arrangePools() {
+    [...readers.keys()].forEach((form, index) => {
+      framePool(form, index);
+      form.querySelector(".remove-template-pool").hidden = readers.size === 1;
+    });
   }
   container.querySelector(".add-prize-template").addEventListener("click", () => {
     editor.hidden = !editor.hidden;

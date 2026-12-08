@@ -1,5 +1,20 @@
 import { lotteryOperators } from "./lottery.js";
 
+// 獎池的框：標題列顯示序號，右側可由呼叫端放按鈕；底色依序號三色輪流。可重複呼叫以重新編號。
+export function framePool(element, index) {
+  let heading = element.querySelector(":scope > .pool-heading");
+  if (!heading) {
+    heading = document.createElement("div");
+    heading.className = "pool-heading";
+    heading.append(document.createElement("p"));
+    element.prepend(heading);
+  }
+  element.classList.add("pool-frame");
+  element.dataset.tone = String(index % 3);
+  heading.firstElementChild.textContent = `第 ${index + 1} 獎池`;
+  return heading;
+}
+
 export function bindPoolEditor(form, initial = {}) {
   const id = initial.id ?? crypto.randomUUID();
   let prizes = initial.prizes?.map((prize) => ({ ...prize })) ?? [newPrize()];

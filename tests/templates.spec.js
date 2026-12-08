@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { fillAnswers, signInHost, expandSettings } from "./room-helpers.js";
+import { fillAnswers, signInHost, expandSettings, expectNoSideScroll, expectPoolFrames } from "./room-helpers.js";
 import { signIn, signInApprovedHost } from "./firebase-helpers.js";
 
 async function openHome(page, account) {
@@ -132,6 +132,21 @@ test("獎池模板草稿可直接刪除多加的獎池，存下的順序照畫�
   await page.getByLabel("開房獎池模板").selectOption({ label: "刪過的獎池" });
   await page.getByRole("button", { name: "建立房間", exact: true }).click();
   await expect(page.getByRole("article")).toHaveText([/甲池/, /丙池/, /丁池/]);
+});
+
+test("獎池模板草稿的獎池依序標號、三色輪流，刪除後依新順序重排", async ({ page }) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "新增獎池模板", exact: true }).click();
+  const pools = page.getByRole("form", { name: "模板獎池設定" });
+  const addPool = page.getByRole("button", { name: "再加一個獎池", exact: true });
+  for (let count = 1; count < 4; count += 1) await addPool.click();
+  for (const [index, name] of ["甲池", "乙池", "丙池", "丁池"].entries()) await fillPool(pools.nth(index), name);
+  await expectPoolFrames(pools, ["黃", "藍", "紅", "黃"]);
+
+  await pools.nth(1).getByRole("button", { name: "刪除獎池" }).click();
+  await expectPoolFrames(pools, ["黃", "藍", "紅"]);
+  await expect(pools.nth(1).getByLabel("獎池名稱")).toHaveValue("丙池");
+  await expectNoSideScroll(page);
 });
 
 test("取消編輯收合獎池模板編輯區並丟棄整份草稿", async ({ page }) => {

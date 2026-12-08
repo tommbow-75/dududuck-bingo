@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { arrangeRoom, openRoom, placeAnswer } from "./room-helpers.js";
+import { arrangeRoom, expectNoSideScroll, expectPoolFrame, expectPoolFrames, openRoom, placeAnswer } from "./room-helpers.js";
 import { signInHost } from "./room-helpers.js";
 
 function pool(id, prizes, name = id) {
@@ -276,6 +276,54 @@ test("獎項可編輯刪除與排列，開局後鎖定；加碼公開後可抽�
     await player.context().setOffline(false);
     await expect(player.getByRole("article", { name: "現場加碼" })).toContainText("已抽獎，結果已保存。");
   } finally { await Promise.all([player.context().close(), spectator.context().close()]); }
+});
+
+async function publishPool(page, name) {
+  await page.getByRole("button", { name: "新增獎池", exact: true }).click();
+  const editor = page.getByRole("form", { name: "獎池設定" });
+  await editor.getByLabel("獎池名稱").fill(name);
+  await editor.getByLabel("獎項名稱").fill("禮物");
+  await editor.getByRole("button", { name: "公布獎池" }).click();
+  await expect(page.getByRole("article", { name, exact: true })).toBeVisible();
+}
+
+test("房內獎池清單依序標號、三色輪流，房主、玩家、旁觀者一致", async ({ page, browser }) => {
+  test.setTimeout(60_000);
+  const player = await arrangeRoom(page, browser, { answerCount: 16 });
+  const spectator = await browser.newPage(devices["Pixel 7"]);
+  try {
+    for (const name of ["甲池", "乙池", "丙池", "丁池"]) await publishPool(page, name);
+    for (const tab of [page, player]) await expectPoolFrames(tab.getByRole("article"), ["黃", "藍", "紅", "黃"]);
+
+    await page.getByRole("article", { name: "乙池" }).getByRole("button", { name: "刪除獎池" }).click();
+    for (const tab of [page, player]) await expectPoolFrames(tab.getByRole("article"), ["黃", "藍", "紅"]);
+    await expect(player.getByRole("article").nth(1)).toHaveAccessibleName("丙池");
+
+    await player.getByRole("button", { name: "一鍵填格", exact: true }).click();
+    await page.getByRole("button", { name: "開始遊戲", exact: true }).click();
+    await spectator.goto(page.url());
+    await spectator.getByLabel("暱稱").fill("旁觀者");
+    await spectator.getByRole("button", { name: "加入房間" }).click();
+    await expectPoolFrames(spectator.getByRole("article"), ["黃", "藍", "紅"]);
+    for (const tab of [page, player, spectator]) await expectNoSideScroll(tab);
+  } finally { await Promise.all([player.context().close(), spectator.context().close()]); }
+});
+
+test("房內獎池編輯表單標示該獎池在清單中的序號與底色，清單刪除後跟著重排", async ({ page }) => {
+  await openRoom(page);
+  for (const name of ["甲池", "乙池", "丙池"]) await publishPool(page, name);
+  const editor = page.getByRole("form", { name: "獎池設定" });
+  await page.getByRole("button", { name: "新增獎池", exact: true }).click();
+  await expectPoolFrame(editor, 4, "黃");
+  await editor.getByRole("button", { name: "取消編輯" }).click();
+
+  await page.getByRole("article", { name: "乙池" }).getByRole("button", { name: "編輯獎池" }).click();
+  await expectPoolFrame(editor, 2, "藍");
+  await editor.getByLabel("獎項名稱").fill("改到一半");
+  await page.getByRole("article", { name: "甲池" }).getByRole("button", { name: "刪除獎池" }).click();
+  await expectPoolFrame(editor, 1, "黃");
+  await expect(editor.getByLabel("獎項名稱")).toHaveValue("改到一半");
+  await expectNoSideScroll(page);
 });
 
 test("獎池模板與舊答案模板自由搭配，跨尺寸原值保留且修正後才可開局", async ({ page, browser }) => {

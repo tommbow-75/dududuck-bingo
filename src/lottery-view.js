@@ -1,4 +1,4 @@
-import { bindPoolEditor } from "./prize-pool-editor.js";
+import { bindPoolEditor, framePool } from "./prize-pool-editor.js";
 import { orderedPools, poolProblems, previewPool } from "./lottery.js";
 import { RoomError } from "./rooms.js";
 import { playConfetti } from "./confetti.js";
@@ -76,13 +76,14 @@ export function showLottery(panel, service, room, messageFor, onChange) {
     add.disabled = busy || !connected;
     add.textContent = playing ? "新增加碼獎池" : "新增獎池";
     if (playing && !completed()) editor.hidden = true;
-    list.replaceChildren(...orderedPools(pools).map((pool) => {
+    list.replaceChildren(...orderedPools(pools).map((pool, order) => {
       const article = document.createElement("article");
       article.setAttribute("aria-label", pool.name);
       article.className = "prize-pool";
       const title = document.createElement("h3");
       title.textContent = pool.name;
       article.append(title);
+      const heading = framePool(article, order);
       const saved = currentResult(pool);
       const preview = completed() && !saved && !poolProblems(pool, config.boardSize).length ? previewPool(pool, finish.totals) : null;
       const state = document.createElement("p");
@@ -127,7 +128,7 @@ export function showLottery(panel, service, room, messageFor, onChange) {
       }
       if (editable()) {
         action("編輯獎池", () => openEditor(pool));
-        action("刪除獎池", () => { void perform(() => service.deletePrizePool(room.id, config?.boardRevision ?? 0, pool.id)); });
+        heading.append(action("刪除獎池", () => { void perform(() => service.deletePrizePool(room.id, config?.boardRevision ?? 0, pool.id)); }));
       }
       if (room.isHost && completed() && !saved) {
         const draw = action("抽出整池", () => { void perform(() => service.drawPrizePool(room.id, config.boardRevision, pool.id)); });
@@ -135,13 +136,22 @@ export function showLottery(panel, service, room, messageFor, onChange) {
       }
       return article;
     }));
+    if (!editor.hidden) frameEditor();
     onChange(problemList());
+  }
+
+  // 編輯中的獎池沿用它在清單中的序號；新增的獎池排在最後。
+  function frameEditor() {
+    const ordered = orderedPools(pools);
+    const position = ordered.findIndex((pool) => pool.id === editingId);
+    framePool(editor, position < 0 ? ordered.length : position);
   }
 
   function openEditor(pool) {
     editingId = pool?.id;
     readEditor = bindPoolEditor(editor, pool ?? { order: Math.max(-1, ...orderedPools(pools).map((value) => value.order)) + 1 });
     editor.querySelector(".cancel-pool").addEventListener("click", () => { editor.hidden = true; });
+    frameEditor();
     editor.hidden = false;
     editor.elements.poolName.focus();
   }
