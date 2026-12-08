@@ -1,8 +1,8 @@
 import { devices, expect } from "@playwright/test";
 import { signInApprovedHost } from "./firebase-helpers.js";
 
-export async function signInHost(page, approved = true) {
-  const account = await signInApprovedHost(page.request, approved);
+export async function signInHost(page, approved = true, existing) {
+  const account = existing ?? await signInApprovedHost(page.request, approved);
   const popupPromise = page.waitForEvent("popup");
   await page.getByRole("button", { name: /Google 登入房主|切換房主帳號/ }).click();
   const popup = await popupPromise;

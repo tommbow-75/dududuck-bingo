@@ -6,7 +6,8 @@ import { connectFirebase, FirebaseConfigError } from "./firebase.js";
 import { showGameSetup } from "./game-setup.js";
 import { showLineAnnouncements } from "./line-announcements.js";
 import { showLottery } from "./lottery-view.js";
-import { showLocalTemplates } from "./local-templates.js";
+import { showHostTemplates } from "./host-templates.js";
+import { createTemplateStore } from "./template-store.js";
 import { hasCompleteBoard, showPlayerBoard } from "./player-board.js";
 import { showRoundCalls } from "./round-calls.js";
 import { showRoundResults } from "./round-results.js";
@@ -79,14 +80,16 @@ function showHome(service, session) {
     <input id="new-room-name" name="roomName" placeholder="${DEFAULT_ROOM_NAME}" maxlength="${MAX_ROOM_NAME_LENGTH}">
     <button class="create-room" type="button" disabled>建立房間</button>
     <p role="status" class="feedback"></p>
-    <section class="local-templates" aria-label="本機模板"></section>
+    <section class="host-templates" aria-label="房主模板">
+      <p>登入已核准的房主帳號後，即可使用模板。</p>
+    </section>
   `;
 
   const login = app.querySelector(".host-login");
   const identity = app.querySelector(".host-identity");
   const button = app.querySelector(".create-room");
   const status = app.querySelector("[role='status']");
-  const selectedTemplate = showLocalTemplates(app.querySelector(".local-templates"), messageFor);
+  let templates;
   const googleUser = session.user.providerData.some(({ providerId }) => providerId === "google.com");
   if (googleUser) {
     identity.textContent = `房主帳號 ${session.user.email ?? ""}，UID ${session.user.uid}`;
@@ -94,6 +97,10 @@ function showHome(service, session) {
     service.canCreateRoom().then((allowed) => {
       button.disabled = !allowed;
       if (!allowed) status.textContent = "此帳號尚未獲准開房，請將 UID 提供給專案管理者。";
+      else {
+        templates = showHostTemplates(app.querySelector(".host-templates"),
+          createTemplateStore(session.database, session.user.uid), messageFor);
+      }
     }).catch((error) => { status.textContent = messageFor(error); });
   }
   login.addEventListener("click", async () => {
@@ -112,7 +119,8 @@ function showHome(service, session) {
     button.disabled = true;
     status.textContent = "正在建立房間…";
     try {
-      const room = await service.createRoom(selectedTemplate(), app.querySelector("#new-room-name").value);
+      const room = await service.createRoom(templates?.selected(), app.querySelector("#new-room-name").value);
+      templates?.stop();
       history.replaceState(null, "", roomUrl(room.id));
       showRoom(service, room);
     } catch (error) {

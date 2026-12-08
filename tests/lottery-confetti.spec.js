@@ -152,3 +152,26 @@ test("下一局新抽獎可再播一次，不帶入舊局已播放狀態", async
   await expect(page.getByRole("article", { name: "主獎池", exact: true })).toContainText("已抽獎，結果已保存。");
   await expect.poll(() => bursts(page)).toBe(2);
 });
+
+// 回報彩炮畫布上半部的左右兩側是否畫得到碎片。
+function paintedUpperHalf(page) {
+  return page.evaluate(() => {
+    const canvas = document.querySelector("canvas.confetti-burst");
+    const sides = { left: false, right: false };
+    if (!canvas) return sides;
+    const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, Math.floor(canvas.height / 2));
+    for (let index = 3; index < data.length; index += 4) {
+      if (data[index] > 128) sides[((index - 3) / 4) % canvas.width < canvas.width / 2 ? "left" : "right"] = true;
+    }
+    return sides;
+  });
+}
+
+test("彩炮由左右兩側往上噴，畫面上半部看得到碎片，約四秒後清除", async ({ page, request }) => {
+  await seedFinished(page, request, [pool("main", [{ quantity: 1 }], "主獎池")]);
+  await draw(page, "主獎池");
+  await expect.poll(() => paintedUpperHalf(page), { intervals: [100] }).toEqual({ left: true, right: true });
+  await page.waitForTimeout(2000);
+  await expect(page.locator(".confetti-burst")).toHaveCount(1);
+  await expect(page.locator(".confetti-burst")).toHaveCount(0, { timeout: 4000 });
+});

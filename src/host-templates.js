@@ -3,28 +3,7 @@ import { RoomError } from "./rooms.js";
 import { bindPoolEditor } from "./prize-pool-editor.js";
 import { poolProblems } from "./lottery.js";
 
-const legacyKey = "dududuck-bingo:templates";
-const templateKey = "dududuck-bingo:template:";
-
-function readTemplates() {
-  const templates = new Map();
-  const previous = JSON.parse(localStorage.getItem(legacyKey) ?? "[]");
-  if (Array.isArray(previous)) {
-    for (const [index, template] of previous.entries()) {
-      templates.set(`legacy:${index}`, template);
-    }
-  }
-
-  for (const key of Object.keys(localStorage)) {
-    if (key.startsWith(templateKey)) {
-      const template = JSON.parse(localStorage.getItem(key));
-      if (template) templates.set(key, template);
-    }
-  }
-  return templates;
-}
-
-export function showLocalTemplates(panel, messageFor) {
+export function showHostTemplates(panel, store, messageFor) {
   panel.innerHTML = `
     <h2>答案模板</h2>
     <label for="opening-template">開房模板</label>
@@ -46,7 +25,7 @@ export function showLocalTemplates(panel, messageFor) {
   const settings = bindSettingsFields(form);
   let templates = new Map();
 
-  function renderOptions(selected = "") {
+  function renderOptions(selected = select.value) {
     select.replaceChildren(
       new Option("不套用模板", ""),
       ...Array.from(templates, ([key, { name }]) => new Option(name, key)),
@@ -59,31 +38,31 @@ export function showLocalTemplates(panel, messageFor) {
     add.setAttribute("aria-expanded", String(open));
   }
 
-  try {
-    templates = readTemplates();
-  } catch {
-    feedback.textContent = "無法讀取此瀏覽器中的模板。";
-  }
   renderOptions();
+  const stopAnswers = store.watch("answers", (value) => {
+    templates = value;
+    renderOptions();
+  }, () => { feedback.textContent = "無法讀取房主帳號中的模板。"; });
 
   add.addEventListener("click", () => {
     showForm(form.hidden);
     if (!form.hidden) form.elements.templateName.focus();
   });
 
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const submit = form.querySelector("[type='submit']");
     try {
       const name = form.elements.templateName.value.normalize("NFC").trim();
       if (!name) throw new RoomError("請輸入模板名稱。");
-      templates = readTemplates();
       if (Array.from(templates.values()).some((template) => template.name === name)) {
         throw new RoomError("這個模板名稱已存在。");
       }
-      const key = templateKey + crypto.randomUUID();
+      const key = crypto.randomUUID();
       const template = { name, settings: settings.read() };
-      localStorage.setItem(key, JSON.stringify(template));
-      templates.set(key, template);
+      submit.disabled = true;
+      feedback.textContent = "正在儲存模板…";
+      await store.save("answers", key, template);
       renderOptions(key);
       form.reset();
       settings.fill();
@@ -92,26 +71,30 @@ export function showLocalTemplates(panel, messageFor) {
     } catch (error) {
       feedback.textContent = error instanceof RoomError
         ? messageFor(error)
-        : "無法在此瀏覽器儲存模板。";
+        : "無法儲存模板，請確認連線後再試。";
+    } finally {
+      submit.disabled = false;
     }
   });
 
-  const selectedPools = showPrizePoolTemplates(panel, messageFor);
-  return () => {
-    const settings = templates.get(select.value)?.settings;
-    const prizePools = selectedPools();
-    return settings || prizePools ? { ...settings, ...(prizePools ? { prizePools } : {}) } : undefined;
+  const pools = showPrizePoolTemplates(panel, store, messageFor);
+  store.importLocal().catch(() => {
+    feedback.textContent = "此瀏覽器原有的模板尚未搬到房主帳號，請重新整理後再試。";
+  });
+  return {
+    selected() {
+      const settings = templates.get(select.value)?.settings;
+      const prizePools = pools.selected();
+      return settings || prizePools ? { ...settings, ...(prizePools ? { prizePools } : {}) } : undefined;
+    },
+    stop() {
+      stopAnswers();
+      pools.stop();
+    },
   };
 }
 
-const prizeTemplatePrefix = "dududuck-bingo:prize-template:";
-
-function readPrizeTemplates() {
-  return new Map(Object.keys(localStorage).filter((key) => key.startsWith(prizeTemplatePrefix))
-    .map((key) => [key, JSON.parse(localStorage.getItem(key))]));
-}
-
-function showPrizePoolTemplates(panel, messageFor) {
+function showPrizePoolTemplates(panel, store, messageFor) {
   const container = document.createElement("div");
   container.className = "prize-templates";
   container.innerHTML = `
@@ -135,13 +118,16 @@ function showPrizePoolTemplates(panel, messageFor) {
   const nameInput = container.querySelector(".prize-template-name");
   let templates = new Map();
   let readers = [];
-  function render(selected = "") {
+  function render(selected = select.value) {
     select.replaceChildren(new Option("不套用獎池模板", ""),
       ...[...templates].map(([key, { name }]) => new Option(name, key)));
     select.value = selected;
   }
-  try { templates = readPrizeTemplates(); } catch { feedback.textContent = "無法讀取此瀏覽器中的獎池模板。"; }
   render();
+  const stop = store.watch("prizes", (value) => {
+    templates = value;
+    render();
+  }, () => { feedback.textContent = "無法讀取房主帳號中的獎池模板。"; });
 
   function addPool() {
     const form = document.createElement("form");
@@ -157,19 +143,20 @@ function showPrizePoolTemplates(panel, messageFor) {
     if (!readers.length) addPool();
   });
   container.querySelector(".add-template-pool").addEventListener("click", addPool);
-  container.querySelector(".save-prize-template").addEventListener("click", () => {
+  const save = container.querySelector(".save-prize-template");
+  save.addEventListener("click", async () => {
     try {
       const name = nameInput.value.normalize("NFC").trim();
       if (!name) throw new RoomError("請輸入獎池模板名稱。");
-      templates = readPrizeTemplates();
       if ([...templates.values()].some((template) => template.name === name)) throw new RoomError("這個獎池模板名稱已存在。");
       const pools = readers.map((read) => read());
       const problems = pools.flatMap((pool) => poolProblems(pool, 5));
       if (problems.length) throw new RoomError(problems.join(" "));
-      const key = prizeTemplatePrefix + crypto.randomUUID();
+      const key = crypto.randomUUID();
       const template = { name, prizePools: Object.fromEntries(pools.map((pool) => [pool.id, pool])) };
-      localStorage.setItem(key, JSON.stringify(template));
-      templates.set(key, template);
+      save.disabled = true;
+      feedback.textContent = "正在儲存獎池模板…";
+      await store.save("prizes", key, template);
       render(key);
       editor.hidden = true;
       readers = [];
@@ -177,8 +164,10 @@ function showPrizePoolTemplates(panel, messageFor) {
       nameInput.value = "";
       feedback.textContent = "獎池模板已儲存。";
     } catch (error) {
-      feedback.textContent = error instanceof RoomError ? messageFor(error) : "無法在此瀏覽器儲存獎池模板。";
+      feedback.textContent = error instanceof RoomError ? messageFor(error) : "無法儲存獎池模板，請確認連線後再試。";
+    } finally {
+      save.disabled = false;
     }
   });
-  return () => templates.get(select.value)?.prizePools;
+  return { selected: () => templates.get(select.value)?.prizePools, stop };
 }

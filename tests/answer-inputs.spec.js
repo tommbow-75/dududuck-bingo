@@ -17,6 +17,7 @@ test("房內設定逐框輸入：Enter 只跳欄不提交，空白框不計入�
 
 test("答案逐框輸入會自動增加下一框，保留焦點並可跳欄與刪改", async ({ page }) => {
   await page.goto("/");
+  await signInHost(page);
   await page.getByRole("button", { name: "新增模板", exact: true }).click();
   const editor = page.getByRole("form", { name: "新增遊戲模板" });
   const answers = editor.getByRole("group", { name: "答案清單", exact: true });

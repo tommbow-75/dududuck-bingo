@@ -288,6 +288,7 @@ test("獎池模板與舊答案模板自由搭配，跨尺寸原值保留且修�
     } }]));
   });
   await page.goto("/");
+  await signInHost(page);
   await page.getByRole("button", { name: "新增獎池模板", exact: true }).click();
   await page.getByLabel("獎池模板名稱").fill("五乘五獎池");
   const template = page.getByRole("form", { name: "模板獎池設定" });
@@ -299,7 +300,6 @@ test("獎池模板與舊答案模板自由搭配，跨尺寸原值保留且修�
   await page.getByRole("button", { name: "儲存獎池模板" }).click();
   await expect(page.getByText("獎池模板已儲存。", { exact: true })).toBeVisible();
   await page.reload();
-  await signInHost(page);
   await page.getByLabel("開房模板", { exact: true }).selectOption({ label: "舊答案模板" });
   await page.getByLabel("開房獎池模板").selectOption({ label: "五乘五獎池" });
   await page.getByRole("button", { name: "建立房間", exact: true }).click();

@@ -1,23 +1,85 @@
 const colors = ["#e63946", "#f4a261", "#e9c46a", "#2a9d8f", "#457b9d", "#9b5de5"];
-const pieceCount = 36;
-const lifetime = 2600;
+const pieceCount = 80;
+const lifetime = 4000;
+const fadeOut = 600;
+
+// 左右下角各一門彩炮往上噴再飄落；速度以 280×540 畫面為基準，依實際畫面放大。
+function createPieces(width, height) {
+  const scaleX = width / 280;
+  const scaleY = height / 540;
+  return Array.from({ length: pieceCount }, (_, index) => {
+    const fromLeft = index % 2 === 0;
+    return {
+      color: colors[index % colors.length],
+      width: 7 + Math.random() * 5,
+      height: 11 + Math.random() * 8,
+      x: fromLeft ? 0 : width,
+      y: height,
+      vx: (fromLeft ? 1 : -1) * (40 + Math.random() * 250) * scaleX,
+      vy: -(450 + Math.random() * 650) * scaleY,
+      angle: Math.random() * 6,
+      spin: Math.random() * 10 - 5,
+      phase: Math.random() * 6,
+      // 三分之一的碎片晚一拍發射，形成第二波。
+      delay: Math.random() * 0.25 + (index % 3 === 0 ? 0.6 : 0),
+    };
+  });
+}
+
+function movePiece(piece, time, step, scaleY) {
+  const fallSpeed = 130 * scaleY;
+  piece.vy += 900 * scaleY * step;
+  if (piece.vy > fallSpeed) piece.vy += (fallSpeed - piece.vy) * Math.min(1, 6 * step);
+  piece.vx *= 0.35 ** step;
+  piece.x += (piece.vx + Math.sin(time * 5 + piece.phase) * 30) * step;
+  piece.y += piece.vy * step;
+  piece.angle += piece.spin * step;
+}
+
+function drawPiece(context, piece, time) {
+  context.save();
+  context.translate(piece.x, piece.y);
+  context.rotate(piece.angle);
+  context.scale(1, Math.abs(Math.cos(time * 6 + piece.phase)) * 0.8 + 0.2);
+  context.fillStyle = piece.color;
+  context.fillRect(-piece.width / 2, -piece.height / 2, piece.width, piece.height);
+  context.restore();
+}
 
 // 播放一次彩炮；減少動態效果偏好下不播放。彩炮不攔截操作、播完即移除。
 export function playConfetti() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
-  const burst = document.createElement("div");
-  burst.className = "confetti-burst";
-  burst.setAttribute("aria-hidden", "true");
-  for (let index = 0; index < pieceCount; index += 1) {
-    const piece = document.createElement("i");
-    piece.style.setProperty("--x", `${(Math.random() * 2 - 1) * 45}vw`);
-    piece.style.setProperty("--y", `${-20 - Math.random() * 40}vh`);
-    piece.style.setProperty("--spin", `${Math.round(Math.random() * 720 - 360)}deg`);
-    piece.style.setProperty("--delay", `${Math.round(Math.random() * 200)}ms`);
-    piece.style.background = colors[index % colors.length];
-    burst.append(piece);
+  const canvas = document.createElement("canvas");
+  canvas.className = "confetti-burst";
+  canvas.setAttribute("aria-hidden", "true");
+  document.body.append(canvas);
+
+  const width = innerWidth;
+  const height = innerHeight;
+  canvas.width = width * devicePixelRatio;
+  canvas.height = height * devicePixelRatio;
+  const context = canvas.getContext("2d");
+  context.scale(devicePixelRatio, devicePixelRatio);
+  const pieces = createPieces(width, height);
+  let start;
+  let previous;
+
+  function frame(timestamp) {
+    start ??= timestamp;
+    const time = (timestamp - start) / 1000;
+    const step = Math.min((timestamp - (previous ?? timestamp)) / 1000, 0.033);
+    previous = timestamp;
+    context.clearRect(0, 0, width, height);
+    context.globalAlpha = Math.max(0, Math.min(1, (lifetime - time * 1000) / fadeOut));
+    for (const piece of pieces) {
+      if (time < piece.delay) continue;
+      movePiece(piece, time, step, height / 540);
+      drawPiece(context, piece, time);
+    }
+    if (canvas.isConnected) requestAnimationFrame(frame);
   }
-  document.body.append(burst);
-  setTimeout(() => burst.remove(), lifetime);
-  return burst;
+
+  requestAnimationFrame(frame);
+  setTimeout(() => canvas.remove(), lifetime);
+  return canvas;
 }
