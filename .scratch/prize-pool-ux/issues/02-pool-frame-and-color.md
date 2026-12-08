@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # 02：每個獎池有框與底色
 
@@ -16,3 +16,4 @@ Status: ready-for-agent
 ## 留言
 
 - 2026-12-08：已實作，新增三項 Playwright 測試；完整套件 112 passed、1 failed（msedge，2 workers），失敗項為既有的多分頁快速連點時序競賽，單獨重跑 10 次全數通過。手機寬度 412px 與 360px 截圖檢查通過。
+- 2026-12-08：整合分支完成審查與修正（離線寫入、儲存中編輯、載入前儲存、舊資料搬移），全套 123 項測試通過，工單結案。

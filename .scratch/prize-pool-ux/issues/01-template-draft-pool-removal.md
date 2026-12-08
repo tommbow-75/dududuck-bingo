@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # 01：獎池模板草稿可刪除獎池與取消編輯
 
@@ -16,3 +16,4 @@ Status: ready-for-agent
 ## 留言
 
 - 2026-12-08：已實作，新增三項 Playwright 測試；完整套件 110 passed、0 failed（msedge，2 workers）。
+- 2026-12-08：整合分支完成審查與修正（離線寫入、儲存中編輯、載入前儲存、舊資料搬移），全套 123 項測試通過，工單結案。

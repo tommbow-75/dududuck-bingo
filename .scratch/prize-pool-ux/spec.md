@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # 獎池與模板操作改善
 
