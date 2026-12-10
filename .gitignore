@@ -9,3 +9,5 @@ database-debug*.log
 playwright-report/
 test-results/
 .npm-cache/
+.worktrees/
+.claude/worktrees/
